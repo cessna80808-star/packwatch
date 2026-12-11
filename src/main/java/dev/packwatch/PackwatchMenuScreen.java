@@ -49,7 +49,7 @@ public final class PackwatchMenuScreen extends Screen {
 		int left = this.width / 2 - 112;
 		int top = 16;
 		int right = this.width / 2 + 112;
-		int bottom = 210;
+		int bottom = 224;
 		graphics.fill(left, top, right, bottom, PANEL);
 		graphics.fill(left, top, left + 4, bottom, ACCENT);
 		graphics.centeredText(this.font, this.title, this.width / 2, 24, ACCENT);
@@ -57,7 +57,7 @@ public final class PackwatchMenuScreen extends Screen {
 				this.width / 2, 38, 0xFFB0B0B0);
 		super.extractRenderState(graphics, mouseX, mouseY, partial);
 		graphics.centeredText(this.font, Component.literal("XP boxes: bright boxes around every nearby experience orb"),
-				this.width / 2, 202, 0xFF8FE88F);
+				this.width / 2, 216, 0xFF8FE88F);
 	}
 
 	@Override
