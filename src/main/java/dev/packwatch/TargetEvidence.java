@@ -2,7 +2,7 @@ package dev.packwatch;
 
 import java.util.UUID;
 
-/** Manual first, then boss geometry, then skin, then the sole-tag fallback. */
+/** Manual first, then the held host, then skin, then the sole-tag fallback. */
 final class TargetEvidence {
 	private TargetEvidence() {
 	}
@@ -10,13 +10,12 @@ final class TargetEvidence {
 	record Pick(UUID id, String source) {
 	}
 
-	static Pick pick(UUID manual, UUID skin, UUID tag, UUID near, double nearDist) {
+	static Pick pick(UUID manual, UUID position, UUID skin, UUID tag) {
 		if (manual != null) {
 			return new Pick(manual, "manual");
 		}
-		boolean hasNear = near != null && nearDist >= 0 && nearDist <= 3.5;
-		if (hasNear) {
-			return new Pick(near, "position");
+		if (position != null) {
+			return new Pick(position, "position");
 		}
 		if (skin != null) {
 			return new Pick(skin, "skin");
@@ -34,20 +33,19 @@ final class TargetEvidence {
 	}
 
 	public static void main(String[] args) {
+		UUID manual = UUID.randomUUID();
+		UUID position = UUID.randomUUID();
 		UUID skin = UUID.randomUUID();
 		UUID tag = UUID.randomUUID();
-		UUID near = UUID.randomUUID();
 		int failures = 0;
-		UUID manual = UUID.randomUUID();
-		failures += check("manual wins", pick(manual, skin, tag, near, 0.1).id(), manual);
-		failures += check("geometry wins", pick(null, skin, tag, near, 0.1).id(), near);
-		failures += check("tag agrees geometry", pick(null, null, tag, tag, 0.8).id(), tag);
-		failures += check("tag conflicts geometry", pick(null, null, tag, near, 0.1).id(), near);
-		failures += check("skin fallback", pick(null, skin, tag, null, -1).id(), skin);
-		failures += check("tag sole", pick(null, null, tag, null, -1).id(), tag);
-		failures += check("far tag sole", pick(null, null, tag, near, 3.6).id(), tag);
-		failures += check("position fallback", pick(null, null, null, near, 3.4).id(), near);
-		failures += check("far position rejected", pick(null, null, null, near, 3.6).id(), null);
+		failures += check("manual wins", pick(manual, position, skin, tag).id(), manual);
+		failures += check("position wins", pick(null, position, skin, tag).id(), position);
+		failures += check("position beats tag", pick(null, position, null, tag).id(), position);
+		failures += check("skin fallback", pick(null, null, skin, tag).id(), skin);
+		failures += check("tag sole", pick(null, null, null, tag).id(), tag);
+		failures += check("no evidence", pick(null, null, null, null).id(), null);
+		failures += truth("position source", "position".equals(pick(null, position, skin, tag).source()), true);
+		failures += truth("tag source", "tag_sole".equals(pick(null, null, null, tag).source()), true);
 		failures += truth("fresh hidden tag", tagUsable(true, 1.0, 100, 90), true);
 		failures += truth("visible tag rejected", tagUsable(false, 1.0, 100, 100), false);
 		failures += truth("stale tag rejected", tagUsable(true, 1.0, 121, 100), false);

@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Offline replay of the Packwatch possession rule over recorded sessions.
 
-The rule mirrors WolfSession: skin first, then position:
-  - boss hidden (invisible, stable 5 ticks): target = nearest Chief within 3.5,
-    with a 3 tick close lock at 1.0 and a 10 tick (0.5 s) hold before switching.
+The rule mirrors WolfSession: contact first, then the held host, then the nearest.
+  - boss hidden (invisible, stable 5 ticks): a Chief within 0.75 blocks with a
+    0.30 block gap takes the target at once. Without a new contact the current
+    host is held while it stays within 6.0 blocks. The nearest Chief within 3.5
+    starts the hold. Skin is used only when no Chief is in position range.
   - boss jumps out (visible, stable 5 ticks after being hidden): target = boss.
   - Polterage: target = boss.
   - intro visible: no target.
-The replay rebuilds skins from wolf_spawn/wolf_skin, normalises texture names,
-uses collar as the tie-break, and falls back to position only when no skin match
-exists. It prints the skin label or the explicit no-match reason for each hidden
-window. The tell table also reports Chief damage, leaps, teleports, fangs and spit.
+The replay rebuilds skins from wolf_spawn/wolf_skin and normalises texture names.
+It prints the skin label or the explicit no-match reason for each hidden window.
+The tell table also reports Chief damage, leaps, teleports, fangs and spit.
 """
 import argparse
 import collections
@@ -22,6 +23,12 @@ import re
 import sys
 
 CHIEFS = ("Warrior", "Ranger", "Howling", "Explosive")
+
+# Hidden-host hold rule, mirroring dev.packwatch.HiddenTarget.
+CONTACT_DIST = 0.75
+CONTACT_GAP = 0.30
+KEEP_DIST = 6.0
+RANGE = 3.5
 
 
 def load(path):
@@ -190,7 +197,26 @@ def skin_host_at(skins, names, boss, tt, change_window=3000, hide_at=0):
     return None, "unmatched_texture", detail
 
 
-def replay_fight(events, start, end):
+def hidden_target(current, near):
+    """Contact first, then hold the current host, then the nearest Chief.
+
+    ``near`` holds (distance, wolf id, Chief name) and the result is a wolf id,
+    because the replay targets entity ids.
+    """
+    if not near:
+        return None
+    dists = {wid: d for d, wid, _name in near}
+    dist, wid, _name = near[0]
+    gap = near[1][0] - dist if len(near) > 1 else 999.0
+    if dist <= RANGE and dist <= CONTACT_DIST and gap >= CONTACT_GAP:
+        return wid
+    if current is not None and 0 <= dists.get(current, -1) <= KEEP_DIST:
+        return current
+    return wid if dist <= RANGE else None
+
+
+def replay_fight(events, start, end, rule="current"):
+    """Replay one fight. ``rule="legacy"`` keeps the 0.1.0 hold for case truth."""
     boss = boss_id(events)
     names = chief_names(events, boss)
     ids = set(names) | ({boss} if boss else set())
@@ -237,7 +263,20 @@ def replay_fight(events, start, end):
                 state["hidden"] = True
                 state["close"] = None
                 state["hide_at"] = t
-            if near and near[0][0] <= 3.5:
+            if rule == "current":
+                picked = hidden_target(state["suspect"], near)
+                if picked:
+                    state["suspect"] = picked
+                    target = picked
+                    kind = "chief"
+                    reason = "hidden"
+                    state["last_hidden"] = picked
+                else:
+                    target = None
+                    kind = "none"
+                    state["suspect"] = None
+                    reason = "hidden-no-near"
+            elif near and near[0][0] <= 3.5:
                 nid = near[0][1]
                 if near[0][0] <= 1.0:
                     if nid != state["close"]:
@@ -268,7 +307,7 @@ def replay_fight(events, start, end):
                 state["suspect"] = None
                 reason = "hidden-no-near"
             skin, skin_reason, skin_detail = skin_host_at(skins, names, boss, t, hide_at=state["hide_at"])
-            if skin:
+            if skin and (rule != "current" or target is None):
                 target = skin
                 kind = "chief"
                 reason = "hidden-skin"
@@ -365,7 +404,8 @@ def tell_check(events, names, ser, ticks, t0, boss):
                     spits[nc[1]] += 1
             elif typ == "chief_hit" and e.get("id") in names:
                 dmg[names[e["id"]]] += max(0.0, e.get("drop", 0))
-            elif typ == "auto_mark" and (e.get("label") or "").strip() in CHIEFS:
+            elif (typ == "auto_mark" and e.get("source") == "skin"
+                  and (e.get("label") or "").strip() in CHIEFS):
                 skin = e["label"].strip()
         tele = {n: max(v) - min(v) for n, v in teles.items() if v and max(v) > min(v)}
         votes = []
@@ -543,7 +583,7 @@ def main():
         for fi, t0 in enumerate(fights):
             t1 = fights[fi + 1] if fi + 1 < len(fights) else t0 + 300_000
             sub = [e for e in events if t0 <= e["tt"] < t1]
-            boss, names, ser, ticks = replay_fight(sub, t0, t1)
+            boss, names, ser, ticks = replay_fight(sub, t0, t1, rule="current")
             if boss is None:
                 print(" fight", fi, "no boss entity (not replayable)")
                 continue

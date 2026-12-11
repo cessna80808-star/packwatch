@@ -72,10 +72,6 @@ public final class WolfSession {
 	private boolean bossStateInvisible;
 	private boolean bossOut;
 	private long bossStateSince;
-	private UUID candidateId;
-	private long candidateSince;
-	private UUID closeId;
-	private long closeSince;
 	private String bossHostName = "";
 	private long bossHostAt;
 	private String bossTagLogKey = "";
@@ -606,7 +602,6 @@ public final class WolfSession {
 				bossTargetId = null;
 				if (!bossWasInvisible) {
 					bossWasInvisible = true;
-					closeId = null;
 					skinMarkAt = ticks;
 					skinConflictLogged = false;
 					skinLogKey = "";
@@ -626,11 +621,13 @@ public final class WolfSession {
 				}
 				Chief near = nearestChiefTo(boss, 3.5);
 				double nearDist = near == null ? -1 : bossDistTo(near, boss);
+				double nearGap = near == null ? 0.0 : secondChiefDist(boss, near.id) - nearDist;
+				UUID posId = HiddenTarget.choose(suspectId, near == null ? null : near.id,
+						nearDist, nearGap, chiefDist(suspectId, boss));
 				SkinDecision sd = evaluateSkin(boss, near, nearDist);
 				UUID tagId = bossTagChief(boss);
-				TargetEvidence.Pick evidence = TargetEvidence.pick(
-						manualTargetId, sd.locked() ? sd.id() : null, tagId,
-						near == null ? null : near.id, nearDist);
+				TargetEvidence.Pick evidence = TargetEvidence.pick(manualTargetId, posId,
+						sd.locked() ? sd.id() : null, tagId);
 				if (evidence.id() != null) {
 					if ("skin".equals(evidence.source()) && suspectId != null
 							&& !evidence.id().equals(suspectId) && !skinConflictLogged) {
@@ -642,33 +639,8 @@ public final class WolfSession {
 								"reason", sd.reason());
 					}
 					suspectId = evidence.id();
-					candidateId = null;
-					closeId = null;
-				} else if (near == null) {
-					suspectId = null;
-					closeId = null;
-				} else if (nearDist <= 1.0) {
-					if (!near.id.equals(closeId)) {
-						closeId = near.id;
-						closeSince = ticks;
-					}
-					if (ticks - closeSince >= 3) {
-						suspectId = near.id;
-						candidateId = null;
-					}
 				} else {
-					closeId = null;
-					if (near.id.equals(suspectId)) {
-						candidateId = null;
-					} else if (near.id.equals(candidateId)) {
-						if (ticks - candidateSince >= 10) {
-							suspectId = near.id;
-							candidateId = null;
-						}
-					} else {
-						candidateId = near.id;
-						candidateSince = ticks;
-					}
+					suspectId = null;
 				}
 				maybeLogAutoMark(boss, sd);
 				boolean tagSource = "boss_tag".equals(evidence.source());
@@ -681,7 +653,6 @@ public final class WolfSession {
 			} else if (stableVisible && bossWasInvisible) {
 				bossWasInvisible = false;
 				bossOut = true;
-				candidateId = null;
 				Packwatch.recorder.log("boss_out", "from", lastPossessedChief == null ? "" : lastPossessedChief,
 						"skin_from", skinResult == null ? "" : skinResult.label(),
 						"skin_agree", skinResult != null && skinResult.id() != null && lastPossessedChief != null
@@ -762,6 +733,32 @@ public final class WolfSession {
 
 	private double bossDistTo(Chief c, WolfObs boss) {
 		return distance(wolves.get(c.id), boss);
+	}
+
+	/** Distance to the nearest Chief other than {@code skip}, or 999 when none. */
+	private double secondChiefDist(WolfObs source, UUID skip) {
+		double best = -1;
+		for (Chief c : chiefs.values()) {
+			if (c.id.equals(skip)) {
+				continue;
+			}
+			WolfObs w = wolves.get(c.id);
+			if (w == null) {
+				continue;
+			}
+			double d = distance(w, source);
+			if (best < 0 || d < best) {
+				best = d;
+			}
+		}
+		return best < 0 ? 999.0 : best;
+	}
+
+	/** Distance to one Chief, even when it is farther than the nearest-Chief range. */
+	private double chiefDist(UUID id, WolfObs source) {
+		Chief c = id == null ? null : chiefs.get(id);
+		WolfObs w = c == null ? null : wolves.get(c.id);
+		return w == null ? -1 : distance(w, source);
 	}
 
 	private static String chiefNameFromTag(String text) {
@@ -870,24 +867,28 @@ public final class WolfSession {
 				"skin_dist", -1.0, "solver", suspectId == null ? "" : suspectId, "agree", true);
 	}
 
-	/** A position-only decision can also name the nearest Chief. */
+	/** A position decision names the held host, with the nearest Chief as context. */
 	private void maybeLogPositionMark(WolfObs boss, TargetEvidence.Pick evidence, Chief near, double nearDist) {
-		if (!"position".equals(evidence.source()) || near == null) {
+		if (!"position".equals(evidence.source())) {
 			return;
 		}
-		String label = chiefLabel(near);
+		Chief held = chiefs.get(evidence.id());
+		String label = chiefLabel(held);
 		if (label.isEmpty()) {
 			return;
 		}
-		String key = label + "|" + near.id;
+		String key = label + "|" + evidence.id();
 		if (key.equals(bossTagLogKey)) {
 			return;
 		}
 		bossTagLogKey = key;
+		boolean same = near != null && near.id.equals(evidence.id());
+		String detail = "held=" + label + (same ? "" : " nearest=" + chiefLabel(near));
 		Packwatch.recorder.log("auto_mark", "label", label, "source", "position",
 				"reason", "boss_position", "texture", boss.texture, "collar", boss.collar,
-				"detail", "nearest=" + label, "nearest_chief", near.id, "nearest_dist", nearDist,
-				"skin_dist", -1.0, "solver", suspectId == null ? "" : suspectId, "agree", true);
+				"detail", detail, "nearest_chief", near == null ? "" : near.id, "nearest_dist", nearDist,
+				"skin_dist", -1.0, "solver", suspectId == null ? "" : suspectId,
+				"agree", suspectId != null && suspectId.equals(evidence.id()));
 	}
 
 	/** One log per changed skin decision. A no-match is an explicit result, not silence. */
@@ -1503,8 +1504,6 @@ public final class WolfSession {
 		bossWasInvisible = false;
 		bossStateInvisible = false;
 		bossOut = false;
-		candidateId = null;
-		closeId = null;
 		skinLogKey = "";
 		skinResult = null;
 		bossHideTexture = "";
@@ -1531,8 +1530,6 @@ public final class WolfSession {
 		bossWasInvisible = false;
 		bossStateInvisible = false;
 		bossOut = false;
-		candidateId = null;
-		closeId = null;
 		skinLogKey = "";
 		skinResult = null;
 		bossHideTexture = "";

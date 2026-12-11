@@ -14,6 +14,11 @@ hidden tick is used instead. Contact means one Chief within 0.75 blocks,
 a gap of at least 0.30 blocks to the next Chief, and the same Chief on the
 last two hidden samples. Contact only resolves a case that the old truth
 left undecided; it never changes an already decided case.
+
+The report also scores the hidden target at every hidden tick. Two rules run
+over the same cases: the 0.1.0 nearest-Chief rule, and the shipped contact-hold
+rule. Only cases with reliable truth are scored (clear contact, or a jump-out
+within 1.5 blocks). The run fails if the new rule does not beat the old one.
 """
 import argparse
 import glob
@@ -195,6 +200,95 @@ def selector_selfcheck():
     return 0
 
 
+def hidden_pick_baseline(near):
+    """The 0.1.0 rule: the nearest Chief within 3.5, switched at once."""
+    if not near or near[0][0] > 3.5:
+        return None
+    return near[0][2]
+
+
+def hidden_pick_current(current, near):
+    """The shipped rule, using the shared replay mirror. Names in, name out."""
+    ids = {wid: name for _d, wid, name in near}
+    current_id = next((wid for wid, name in ids.items() if name == current), None)
+    return ids.get(replay.hidden_target(current_id, near))
+
+
+def end_pick(rule, case):
+    """The target on the last tick of one hidden case."""
+    _base, _fi, _t, _truth, ticks, start, end = case
+    suspect = None
+    got = None
+    for x in ticks:
+        if start <= x["t"] <= end and x["reason"].startswith("hidden"):
+            if rule == "baseline":
+                got = hidden_pick_baseline(x["near"])
+            else:
+                got = hidden_pick_current(suspect, x["near"])
+                suspect = got
+    return got
+
+
+def score_ticks(rule, cases):
+    """Score one target rule over every tick of the hidden cases."""
+    out = {"right": 0, "wrong": 0, "none": 0, "flips": 0, "wrong_flips": 0,
+           "hides_wrong": 0, "end_tick": 0}
+    for _base, _fi, _t, truth, ticks, start, end in cases:
+        suspect = None
+        prev = None
+        bad = False
+        for x in ticks:
+            if not (start <= x["t"] <= end) or not x["reason"].startswith("hidden"):
+                continue
+            if rule == "baseline":
+                got = hidden_pick_baseline(x["near"])
+            else:
+                got = hidden_pick_current(suspect, x["near"])
+                suspect = got
+            if prev is not None and got != prev:
+                out["flips"] += 1
+                if got is not None and got != truth:
+                    out["wrong_flips"] += 1
+            if got == truth:
+                out["right"] += 1
+            elif got is None:
+                out["none"] += 1
+            else:
+                out["wrong"] += 1
+                bad = True
+            prev = got
+        out["hides_wrong"] += 1 if bad else 0
+        out["end_tick"] += 1 if prev == truth else 0
+    return out
+
+
+def wrong_switches(rule, case):
+    """Switches to a Chief that is not the truth, on hidden ticks."""
+    _base, _fi, _t, truth, ticks, start, end = case
+    suspect = None
+    prev = None
+    out = []
+    for x in ticks:
+        if not (start <= x["t"] <= end) or not x["reason"].startswith("hidden"):
+            continue
+        if rule == "baseline":
+            got = hidden_pick_baseline(x["near"])
+        else:
+            got = hidden_pick_current(suspect, x["near"])
+            suspect = got
+        if prev is not None and got != prev and got is not None and got != truth:
+            out.append((x["t"], got))
+        prev = got
+    return out
+
+
+def print_ticks(name, s, total):
+    right, wrong, none = s["right"], s["wrong"], s["none"]
+    print("%-13s correct=%d wrong=%d none=%d acc=%.2f%% flips=%d wrong_flips=%d hides_wrong=%d end_tick=%d/%d" % (
+        name, right, wrong, none, 100.0 * right / max(1, right + wrong + none), s["flips"],
+        s["wrong_flips"], s["hides_wrong"], s["end_tick"], total))
+
+
 def label_at(ticks, names, tt):
     row = min(ticks, key=lambda x: abs(x["t"] - tt))
     if row["kind"] == "boss":
@@ -237,6 +331,7 @@ def main():
     decisions = {}
     changed = []
     undecided = []
+    tick_cases = []
     regressions = 0
     fixed = 0
     decided = 0
@@ -250,7 +345,7 @@ def main():
         for fi, t0 in enumerate(fights):
             t1 = fights[fi + 1] if fi + 1 < len(fights) else t0 + 300_000
             sub = [e for e in events if t0 <= e["tt"] < t1]
-            boss, names, _ser, ticks = replay.replay_fight(sub, t0, t1)
+            boss, names, _ser, ticks = replay.replay_fight(sub, t0, t1, rule="legacy")
             if boss is None:
                 continue
             for seg in replay.segments(ticks):
@@ -328,6 +423,10 @@ def main():
                     counts["label_post"]["none"] += 1
                     continue
                 decided += 1
+                jump_reliable = visible if (vis_row is not None and move is not None and move <= 1.5) else None
+                tick_truth = manual or contact or jump_reliable or skin or tag
+                if tick_truth:
+                    tick_cases.append((base, fi, (start - t0) / 1000.0, tick_truth, ticks, start, end))
                 sources[source] = sources.get(source, 0) + 1
                 decisions[decision_source] = decisions.get(decision_source, 0) + 1
                 pre_label = None
@@ -369,6 +468,7 @@ def main():
 
     print("=" * 78)
     print("DECIDED", decided, "UNDECIDED", len(undecided))
+    print("CASE TRUTH: legacy (jump-out first, contact only when undecided)")
     print("SOURCES", sorted(sources.items()), "DECISIONS", sorted(decisions.items()))
     for key in ("target_pre", "target_post", "label_pre", "label_post"):
         c = counts[key]
@@ -379,13 +479,63 @@ def main():
     for line in changed:
         print("  ", line)
 
+    print("HIDDEN TICKS (reliable truth, %d hidden cases)" % len(tick_cases))
+    base = score_ticks("baseline", tick_cases)
+    curr = score_ticks("current", tick_cases)
+    print_ticks("TICKS_BASELINE", base, len(tick_cases))
+    print_ticks("TICKS_CURRENT", curr, len(tick_cases))
+    print("TICKS_CHANGED right=%+d wrong=%+d none=%+d flips=%+d wrong_flips=%+d hides_wrong=%+d end_tick=%+d" % (
+        curr["right"] - base["right"], curr["wrong"] - base["wrong"],
+        curr["none"] - base["none"], curr["flips"] - base["flips"],
+        curr["wrong_flips"] - base["wrong_flips"],
+        curr["hides_wrong"] - base["hides_wrong"],
+        curr["end_tick"] - base["end_tick"]))
+    print("CHANGED HIDE ENDS")
+    changed_ends = 0
+    for case in tick_cases:
+        old = end_pick("baseline", case)
+        new = end_pick("current", case)
+        if old == new:
+            continue
+        changed_ends += 1
+        print("  %-28s f%-2d %6.1fs old=%-9s new=%-9s truth=%-9s%s" % (
+            case[0], case[1], case[2], old or "none", new or "none", case[3] or "none",
+            "  old was wrong" if old != case[3] else ""))
+    print("CHANGED HIDE ENDS", changed_ends)
+    print("WRONG SWITCHES REMOVED")
+    removed = 0
+    for case in tick_cases:
+        old = wrong_switches("baseline", case)
+        new = wrong_switches("current", case)
+        if len(new) >= len(old):
+            continue
+        removed += len(old) - len(new)
+        when = ", ".join("%.1fs->%s" % ((t - case[5]) / 1000.0, name) for t, name in old)
+        print("  %-28s f%-2d %6.1fs truth=%-9s old switches: %s" % (
+            case[0], case[1], case[2], case[3], when))
+    print("WRONG SWITCHES REMOVED", removed)
+    print("STILL WRONG ENDS")
+    still_wrong = 0
+    for case in tick_cases:
+        new = end_pick("current", case)
+        if new == case[3]:
+            continue
+        still_wrong += 1
+        print("  %-28s f%-2d %6.1fs got=%-9s truth=%-9s" % (
+            case[0], case[1], case[2], new or "none", case[3]
+            if case[3] else "none"))
+    print("STILL WRONG ENDS", still_wrong)
+    tick_failed = (curr["right"] <= base["right"]
+                   or curr["wrong_flips"] >= base["wrong_flips"]
+                   or curr["end_tick"] < base["end_tick"])
+
     print("UNDECIDED CASES")
     for line in undecided:
         print("  ", line)
     improved = ((counts["target_post"]["correct"] - counts["target_pre"]["correct"])
                 + (counts["label_post"]["correct"] - counts["label_pre"]["correct"]))
     print("NET_FIXED", improved)
-    if regressions > 0 or improved <= 0 or failures:
+    if regressions > 0 or improved <= 0 or failures or tick_failed:
         print("MEASUREMENT FAIL")
         return 1
     print("MEASUREMENT PASS")
