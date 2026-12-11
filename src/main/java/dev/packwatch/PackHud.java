@@ -1,7 +1,5 @@
 package dev.packwatch;
 
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
@@ -10,7 +8,6 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.phys.Vec3;
 
 /** Compact Wolf Slayer tracker. No scores or debug counters. */
@@ -29,17 +26,14 @@ public final class PackHud implements HudElement {
 		if (client.player == null || client.level == null) {
 			return;
 		}
-		if (Packwatch.orbEspEnabled) {
-			drawOrbEsp(graphics, client);
-		}
 		WolfSession s = Packwatch.session;
 		float partial = delta.getGameTimeDeltaPartialTick(false);
 		if (!Packwatch.hudEnabled) {
-			drawTracer(graphics, client, s, partial);
+			drawEsp(graphics, client, s, partial);
 			return;
 		}
 		if (!s.inFight() && !Packwatch.recorder.active()) {
-			drawTracer(graphics, client, s, partial);
+			drawEsp(graphics, client, s, partial);
 			return;
 		}
 
@@ -60,6 +54,7 @@ public final class PackHud implements HudElement {
 
 		if (!s.inFight()) {
 			graphics.text(client.font, "tracker idle", tx, ty, DIM);
+			drawEsp(graphics, client, s, partial);
 			return;
 		}
 
@@ -150,38 +145,52 @@ public final class PackHud implements HudElement {
 			graphics.fill(bx, 6, bx + 4, 24, WARN);
 			graphics.text(client.font, info, bx + 10, 11, WARN);
 		}
+		drawEsp(graphics, client, s, partial);
+	}
+
+	/** The ESP overlay: the suspect box first, then the tracer. */
+	private static void drawEsp(GuiGraphicsExtractor graphics, Minecraft client, WolfSession s, float partial) {
+		drawChiefBox(graphics, client, s);
 		drawTracer(graphics, client, s, partial);
 	}
 
-	/** Bright screen boxes and XP labels around nearby experience orbs. */
-	private static void drawOrbEsp(GuiGraphicsExtractor graphics, Minecraft client) {
-		if (client.player == null || client.level == null) {
-			return;
-		}
-		List<ExperienceOrb> orbs = new ArrayList<>();
-		for (Entity entity : client.level.entitiesForRendering()) {
-			if (entity instanceof ExperienceOrb orb && orb.isAlive()
-					&& orb.distanceToSqr(client.player) <= 48.0 * 48.0) {
-				orbs.add(orb);
+	/** A red screen box around the Chief that hides the boss. */
+	private static void drawChiefBox(GuiGraphicsExtractor graphics, Minecraft client, WolfSession s) {
+		WolfSession.ChiefView target = null;
+		for (WolfSession.ChiefView c : s.chiefViews()) {
+			if (c.suspect()) {
+				target = c;
+				break;
 			}
 		}
-		if (orbs.isEmpty()) {
+		if (!Packwatch.espEnabled || target == null) {
 			return;
 		}
-		orbs.sort(Comparator.comparingDouble(orb -> orb.distanceToSqr(client.player)));
+		Entity chief = null;
+		for (Entity entity : client.level.entitiesForRendering()) {
+			if (entity.isAlive() && entity.getUUID().toString().equals(target.id())) {
+				chief = entity;
+				break;
+			}
+		}
+		if (chief == null) {
+			return;
+		}
 		var camera = client.gameRenderer.mainCamera();
 		Vec3 cam = camera.position();
 		var forward = camera.forwardVector();
+		var box = chief.getBoundingBox();
 		int sw = client.getWindow().getGuiScaledWidth();
 		int sh = client.getWindow().getGuiScaledHeight();
+		double minX = Double.MAX_VALUE;
+		double minY = Double.MAX_VALUE;
+		double maxX = -Double.MAX_VALUE;
+		double maxY = -Double.MAX_VALUE;
 		int shown = 0;
-		for (ExperienceOrb orb : orbs) {
-			if (shown >= 32) {
-				break;
-			}
-			double x = orb.getX();
-			double y = orb.getY() + 0.35;
-			double z = orb.getZ();
+		for (int i = 0; i < 8; i++) {
+			double x = (i & 1) == 0 ? box.minX : box.maxX;
+			double y = (i & 2) == 0 ? box.minY : box.maxY;
+			double z = (i & 4) == 0 ? box.minZ : box.maxZ;
 			double front = (x - cam.x) * forward.x() + (y - cam.y) * forward.y()
 					+ (z - cam.z) * forward.z();
 			if (front <= 0.2) {
@@ -191,27 +200,72 @@ public final class PackHud implements HudElement {
 			if (!Double.isFinite(ndc.x) || !Double.isFinite(ndc.y)) {
 				continue;
 			}
-			int px = (int) Math.round((ndc.x * 0.5 + 0.5) * sw);
-			int py = (int) Math.round((0.5 - ndc.y * 0.5) * sh);
-			if (px < -40 || py < -40 || px > sw + 40 || py > sh + 40) {
-				continue;
-			}
-			double dist = Math.sqrt(orb.distanceToSqr(client.player));
-			int half = 13 + (int) Math.min(15, dist * 0.45);
-			int color = 0xFF32FF6A;
-			graphics.fill(px - half - 3, py - half - 3, px + half + 3, py + half + 3, 0xD0000000);
-			graphics.fill(px - half, py - half, px + half, py + half, 0x3020FF60);
-			graphics.fill(px - half - 2, py - half - 2, px + half + 2, py - half, color);
-			graphics.fill(px - half - 2, py + half, px + half + 2, py + half + 2, color);
-			graphics.fill(px - half - 2, py - half, px - half, py + half, color);
-			graphics.fill(px + half, py - half, px + half + 2, py + half, color);
-			graphics.fill(px - 3, py - 3, px + 4, py + 4, color);
-			String label = "XP " + orb.getValue();
-			int tw = client.font.width(label);
-			graphics.fill(px - tw / 2 - 3, py + half + 4, px + tw / 2 + 3, py + half + 15, 0xE0000000);
-			graphics.text(client.font, label, px - tw / 2, py + half + 6, 0xFFB8FFB8);
+			double px = (ndc.x * 0.5 + 0.5) * sw;
+			double py = (0.5 - ndc.y * 0.5) * sh;
+			minX = Math.min(minX, px);
+			maxX = Math.max(maxX, px);
+			minY = Math.min(minY, py);
+			maxY = Math.max(maxY, py);
 			shown++;
 		}
+		if (shown < 4) {
+			// Close camera or a corner past the near plane: fall back to the centre.
+			Vec3 center = new Vec3((box.minX + box.maxX) * 0.5, (box.minY + box.maxY) * 0.5,
+					(box.minZ + box.maxZ) * 0.5);
+			double front = (center.x - cam.x) * forward.x() + (center.y - cam.y) * forward.y()
+					+ (center.z - cam.z) * forward.z();
+			if (front <= 0.2) {
+				return;
+			}
+			Vec3 ndc = client.gameRenderer.projectPointToScreen(center);
+			if (!Double.isFinite(ndc.x) || !Double.isFinite(ndc.y)) {
+				return;
+			}
+			double dist = Math.max(1.0, Math.sqrt(chief.distanceToSqr(client.player)));
+			double px = (ndc.x * 0.5 + 0.5) * sw;
+			double py = (0.5 - ndc.y * 0.5) * sh;
+			double halfW = Math.max(16.0, 200.0 / dist);
+			double halfH = Math.max(26.0, 300.0 / dist);
+			minX = px - halfW;
+			maxX = px + halfW;
+			minY = py - halfH;
+			maxY = py + halfH;
+		}
+		int left = Math.max(-4, (int) Math.floor(minX) - 3);
+		int right = Math.min(sw + 4, (int) Math.ceil(maxX) + 3);
+		int top = Math.max(-4, (int) Math.floor(minY) - 3);
+		int bottom = Math.min(sh + 4, (int) Math.ceil(maxY) + 3);
+		if (right - left < 8 || bottom - top < 8) {
+			return;
+		}
+		int color = 0xFFFF4A4A;
+		frame(graphics, left - 1, top - 1, right + 1, bottom + 1, 4, 0xB0000000);
+		frame(graphics, left, top, right, bottom, 2, color);
+		int tick = 8;
+		graphics.fill(left, top, left + tick, top + 4, color);
+		graphics.fill(right - tick, top, right, top + 4, color);
+		graphics.fill(left, bottom - 4, left + tick, bottom, color);
+		graphics.fill(right - tick, bottom - 4, right, bottom, color);
+		String label = target.name().isBlank() ? "Chief" : target.name();
+		if (target.distance() >= 0) {
+			label += String.format(Locale.ROOT, " %.0fm", target.distance());
+		}
+		int tw = client.font.width(label);
+		int lx = Math.max(2, Math.min(sw - tw - 8, (left + right) / 2 - tw / 2));
+		int ly = top - 14;
+		if (ly < 2) {
+			ly = Math.min(bottom - 11, top + 4);
+		}
+		graphics.fill(lx - 3, ly - 2, lx + tw + 3, ly + 11, 0xE0000000);
+		graphics.text(client.font, label, lx, ly, color);
+	}
+
+	private static void frame(GuiGraphicsExtractor graphics, int left, int top, int right, int bottom,
+			int width, int color) {
+		graphics.fill(left, top, right, top + width, color);
+		graphics.fill(left, bottom - width, right, bottom, color);
+		graphics.fill(left, top, left + width, bottom, color);
+		graphics.fill(right - width, top, right, bottom, color);
 	}
 
 	/** Draws a dashed line from the crosshair to the live target. */

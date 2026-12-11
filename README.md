@@ -21,11 +21,11 @@ When the boss hides inside a Chief, `/pw mark <Chief>` sets a manual target for 
 
 `/pw hide` hides the other Chiefs on your client, so only the suspect is visible. It never hides a wolf at boss HP. If the suspect disappears while the boss is still alive, the mod shows all Chiefs again and stops hiding for that fight (`hide_fail` in the log).
 
-## Menu and XP boxes
+## Menu and Chief box
 
-`/pw` opens a small settings screen. `/pw menu` does the same. It has buttons for HUD, ESP, XP boxes, hiding other Chiefs and auto record.
+`/pw` opens a small settings screen. `/pw menu` does the same. It has buttons for HUD, ESP, hiding other Chiefs and auto record.
 
-XP boxes are on by default. Every nearby experience orb gets a bright green screen box and an `XP n` label. The boxes work even when the tracker HUD is hidden. `/pw xp` toggles them, and the menu has the same toggle.
+The ESP shows a red box around the suspect Chief, the one that hides the boss. The box has corner marks and a `Warrior 3m` label. It follows the held host from the contact-hold rule and works when the tracker panel is hidden. `/pw esp` toggles the box with the glow, particles and tracer. It is on by default.
 
 ## Commands
 
@@ -37,8 +37,7 @@ Type these in chat. The mod cancels them before they reach the server.
 | `/pw start` | Start a recording |
 | `/pw stop` | Stop and close the file |
 | `/pw hud` | Toggle the HUD |
-| `/pw esp` | Toggle the glow, particles and tracer (default on) |
-| `/pw xp` | Toggle bright XP-orb boxes (default on) |
+| `/pw esp` | Toggle the box, glow, particles and tracer (default on) |
 | `/pw hide` | Hide the Chiefs that are not the suspect (default off) |
 | `/pw auto` | Auto record on slayer quest start / Restless Cave line (default on) |
 | `/pw mark <label>` | Write a marker with boss, tier, HP, distance, solver target and skin |

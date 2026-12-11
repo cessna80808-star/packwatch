@@ -21,11 +21,10 @@ public final class PackwatchMenuScreen extends Screen {
 		int gap = 25;
 		addToggle(x, y, "HUD", Packwatch.hudEnabled, value -> Packwatch.hudEnabled = value);
 		addToggle(x, y + gap, "ESP", Packwatch.espEnabled, value -> Packwatch.espEnabled = value);
-		addToggle(x, y + gap * 2, "XP boxes", Packwatch.orbEspEnabled, value -> Packwatch.orbEspEnabled = value);
-		addToggle(x, y + gap * 3, "Hide other Chiefs", Packwatch.hideEnabled, value -> Packwatch.hideEnabled = value);
-		addToggle(x, y + gap * 4, "Auto record", Packwatch.autoRecord, value -> Packwatch.autoRecord = value);
+		addToggle(x, y + gap * 2, "Hide other Chiefs", Packwatch.hideEnabled, value -> Packwatch.hideEnabled = value);
+		addToggle(x, y + gap * 3, "Auto record", Packwatch.autoRecord, value -> Packwatch.autoRecord = value);
 		addRenderableWidget(Button.builder(Component.literal("Close"), button -> onClose())
-				.bounds(x, y + gap * 5 + 8, 200, 20).build());
+				.bounds(x, y + gap * 4 + 8, 200, 20).build());
 	}
 
 	private void addToggle(int x, int y, String name, boolean initial, java.util.function.Consumer<Boolean> setter) {
@@ -50,15 +49,15 @@ public final class PackwatchMenuScreen extends Screen {
 		int left = this.width / 2 - 112;
 		int top = 16;
 		int right = this.width / 2 + 112;
-		int bottom = 224;
+		int bottom = 206;
 		graphics.fill(left, top, right, bottom, PANEL);
 		graphics.fill(left, top, left + 4, bottom, ACCENT);
 		graphics.centeredText(this.font, this.title, this.width / 2, 24, ACCENT);
 		graphics.centeredText(this.font, Component.literal("Click a setting to toggle it"),
 				this.width / 2, 38, 0xFFB0B0B0);
 		super.extractRenderState(graphics, mouseX, mouseY, partial);
-		graphics.centeredText(this.font, Component.literal("XP boxes: bright boxes around every nearby experience orb"),
-				this.width / 2, 216, 0xFF8FE88F);
+		graphics.centeredText(this.font, Component.literal("ESP: red box on the suspect Chief"),
+				this.width / 2, 190, 0xFFFF8A8A);
 	}
 
 	@Override

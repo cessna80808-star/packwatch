@@ -23,7 +23,6 @@ public final class Packwatch implements ClientModInitializer {
 	public static final WolfSession session = new WolfSession();
 	public static boolean hudEnabled = true;
 	public static boolean espEnabled = true;
-	public static boolean orbEspEnabled = true;
 	public static boolean hideEnabled = false;
 	public static boolean autoRecord = true;
 
@@ -69,10 +68,6 @@ public final class Packwatch implements ClientModInitializer {
 				espEnabled = !espEnabled;
 				reply(client, "Packwatch: esp " + (espEnabled ? "on" : "off"));
 			}
-			case "xp", "orb" -> {
-				orbEspEnabled = !orbEspEnabled;
-				reply(client, "Packwatch: xp boxes " + (orbEspEnabled ? "on" : "off"));
-			}
 			case "menu" -> client.execute(() -> client.gui.setScreen(new PackwatchMenuScreen()));
 			case "hide" -> {
 				hideEnabled = !hideEnabled;
@@ -92,7 +87,7 @@ public final class Packwatch implements ClientModInitializer {
 				reply(client, "Packwatch: noted.");
 			}
 			case "status" -> reply(client, session.statusText());
-			default -> reply(client, "Packwatch: /pw = menu | start | stop | hud | esp | xp | hide | auto | mark <label> | note <text> | status");
+			default -> reply(client, "Packwatch: /pw = menu | start | stop | hud | esp | hide | auto | mark <label> | note <text> | status");
 		}
 		return false;
 	}
