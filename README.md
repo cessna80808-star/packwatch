@@ -1,0 +1,128 @@
+# Packwatch
+
+Client-side Fabric mod for Minecraft **26.2** (Java 25). It records Wolf Slayer fights on Hypixel SkyBlock and shows a compact tracker.
+
+The 0.28 update added T5 **Packmaster Soul** (60M HP, four Alpha Chiefs, possession phases). The boss wolf skin is the primary possession signal; position is the fallback.
+
+## Build
+
+```
+gradle build
+```
+
+Needs Java 25. Output: `build/libs/packwatch-0.1.0.jar`.
+Install that jar and Fabric API `0.161.1+26.2` in `.minecraft/mods` with Fabric Loader 0.20.1.
+
+## Tracker
+
+The top-left panel appears during a fight. It shows the boss HP bar with 66% and 33% marks, HP numbers, phase, frenzy estimate, and one row per Alpha Chief with HP and a red arrow on the suspect. It hides when idle. `/pw hud` toggles it.
+
+When the boss hides inside a Chief, `/pw mark <Chief>` sets a manual target for the current hide. Without a manual mark, the mod uses the nearest Chief within 3.5 blocks as the boss-exit geometry. If no Chief is within 3.5 blocks, it matches the boss wolf skin to the Chief skins learned from the 8M name tags. If the skin has no match, a fresh hidden host tag is the sole fallback. A tag that conflicts with the nearest Chief, is stale, is on a visible boss, or is farther than 2 blocks from the boss cannot set the target. The nearest-Chief geometry wins before the tag tier. When the boss jumps out, the suspect clears and the marker moves to the boss with a green `BOSS OUT` banner, because the boss is vulnerable for about 5s. During Polterage the boss is always the target. The target gets a glow outline, a banner at the top center, a dashed line from the crosshair to the target, and a column of orange and blue flame particles (all client-side). `/pw esp` toggles them. The line stays on when the tracker panel is hidden with `/pw hud`.
+
+`/pw hide` hides the other Chiefs on your client, so only the suspect is visible. It never hides a wolf at boss HP. If the suspect disappears while the boss is still alive, the mod shows all Chiefs again and stops hiding for that fight (`hide_fail` in the log).
+
+## Menu and XP boxes
+
+`/pw menu` opens a small settings screen. It has buttons for HUD, ESP, XP boxes, hiding other Chiefs and auto record.
+
+XP boxes are on by default. Every nearby experience orb gets a bright green screen box and an `XP n` label. The boxes work even when the tracker HUD is hidden. `/pw xp` toggles them, and the menu has the same toggle.
+
+## Commands
+
+Type these in chat. The mod cancels them before they reach the server.
+
+| Command | Effect |
+|---|---|
+| `/pw start` | Start a recording |
+| `/pw stop` | Stop and close the file |
+| `/pw menu` | Open the settings menu |
+| `/pw hud` | Toggle the HUD |
+| `/pw esp` | Toggle the glow, particles and tracer (default on) |
+| `/pw xp` | Toggle bright XP-orb boxes (default on) |
+| `/pw hide` | Hide the Chiefs that are not the suspect (default off) |
+| `/pw auto` | Auto record on slayer quest start / Restless Cave line (default on) |
+| `/pw mark <label>` | Write a marker with boss, tier, HP, distance, solver target and skin |
+| `/pw note <text>` | Free text note |
+| `/pw status` | Session state and file name |
+
+## Data
+
+Files go to `config/packwatch/sessions/wolf-YYYYMMDD-HHmmss.jsonl`, one JSON object per line. Every event has `type`, `t` (epoch ms) and `tt` (ms since start).
+
+- `chat` – every chat and action bar line while recording (also the last lines before a start)
+- `wolf_spawn`, `wolf_gone`, `wolf` – entity id, name, hitbox height, HP, position, speed, distance, `boss` and `chief` flags. Boss and Chiefs at 5 Hz, other wolves at 1 Hz
+- `wolf_skin` – a wolf changed its texture or collar colour; this is the skin signal
+- `chief_found`, `chief_state`, `chief_teleport`, `chief_lost` – per Chief motion score, EMA speed, hops
+- `signal` – Evoker Fangs or projectile spawn points (possession cues)
+- `damage`, `frenzy_add`, `frenzy_decay`, `player` – damage timing and player state
+- `boss_chat` – parsed `SLAYER BOSS! ... spawned!` line, which is the only reliable boss name source
+- `boss_end`, `boss_reset`, `phase_change`, `phase_state`, `esp_target`, `hide_fail`, `mark`, `note`, `auto_stop`
+- `chief_hit` – a Chief lost HP, with the loss amount
+- `chief_behavior` – 4 Hz snapshot per Chief: speed, rise, direction to you, distance to boss, score, leaps and teleports
+- `entity_near` – 2 Hz list of non-wolf entities near a wolf, with type, velocity and distance (finds the attack entities)
+- `boss_tag`, `boss_id` – boss HP from the tag, and the locked boss entity id
+- `boss_hide`, `boss_out` – the boss hid inside a Chief, and the boss jumped out (`from` is the Chief it left). `boss_out` also stores `skin_from` and `skin_agree`
+- `auto_mark` – automatic Chief label from the boss skin, the one Chief whose skin changed, the hidden boss's host name tag, or the nearest Chief when no tag agrees. `label` is empty on a no-match and then `reason` is `no_boss_texture`, `unlearned_skins`, `ambiguous_texture`, `ambiguous_change`, `unmatched_texture` or `chief_missing`. A skin match uses `texture`, `texture_collar`, `skin_change` or `collar_change`; a tag match uses `source=boss_tag` and `reason=boss_nametag`; a sole tag uses `source=tag_sole`, `reason=boss_nametag_sole` and `sole=true`; a position match uses `source=position` and `reason=boss_position`. Fields: `label`, `reason`, `detail`, `texture`, `collar`, `nearest_chief`, `nearest_dist`, `skin_dist`, `solver`, `agree`
+- `skin_conflict` – the skin said one Chief and the position rule said another; stores both distances and both ids
+- `chief_leaps` – a Chief made 3 jumps inside 5s (Warrior tell)
+- `nametag` – named non-wolf entity within 6m of a wolf, with its text and HP numbers if found. While the boss is invisible, an 8M Chief tag on the boss is the host label
+- `boss_visibility`, `boss_window` – boss visible/hidden changes with the nearest Chief at that moment (possession tell)
+- `session_start`, `session_stop`
+
+## Auto start and stop
+
+Recording starts by itself on the slayer quest line, the Restless Cave zone line, or the boss spawn line. It stops 10s after the quest ends, so the drop chat is kept. `/pw start` cancels a pending stop.
+
+## Replay
+
+`python3 tools/replay.py` runs the possession rule over the project `sessions/` folder, or over the folder named by `PACKWATCH_SESSIONS`. It prints the target timeline for each fight, every user mark and `auto_mark` with the solver target at that time, and per-session agreement. Raw session data is private and is not included in this repository. It also prints a weak jump-out sanity check; the boss is already moving away at the visible tick, so that check is not a label.
+
+For each hidden window it prints a tell table: boss position, visibility, Chief distances, leap, teleport, fang, projectile and real `chief_hit` damage totals. Each window ends as `CONFIRM`, `CONTRADICT`, `SPLIT` or `UNINFORMATIVE`. `SPLIT` means two different tells point at different Chiefs. `UNINFORMATIVE` means no tell can separate the candidates. Damage is shown for context only and is never a label vote: in several windows the host took no damage while another Chief took several million, so damage cannot identify the host.
+
+Marks and auto marks store `suspect`, `suspect_name`, `boss_invisible`, `nearest_chief`, `nearest_dist`, `texture` and `phase`, so future marks can be compared directly. A no-match auto mark keeps `label` empty and stores `reason`, `detail`, `texture` and `collar`, so the gap is visible.
+
+Run `python3 tools/replay.py --selfcheck` for the deterministic skin cases: texture match, collar collision, collar-only change, unlearned skin, unknown skin and stale skin. Run `java -cp build/classes/java/main dev.packwatch.SkinMatch` for the same checks on the Java matcher.
+
+The replay applies the skin and position rules and rebuilds Chief skins from `wolf_spawn` and `wolf_skin`. The boss-tag rule is measured separately by `tools/measure_targets.py`, because it needs the 8M tag seen on the invisible boss. An `auto_mark` is the label truth for the replay comparison.
+
+## Measure identification
+
+```
+python3 tools/measure_targets.py
+```
+
+The measurement reads every stored session. Truth is, in order, a manual `/pw mark` label, the first jump-out position, a skin match, or a fresh sole tag. The selector sees only the last hidden tick. If the target differs from the held-out truth, the case is printed as undecided, not guessed. A sole tag is attributed as `tag_sole`. Each hide prints its deciding source and its correct/none outcome. The exact requested selector order is manual, nearest-Chief geometry, skin, then tag. Use `--dir <folder>` for a frozen snapshot; the checked set is `sessions/snapshot-20261211` with eight files. Run `java -cp build/classes/java/main dev.packwatch.TargetEvidence` for the tag and priority check.
+
+## Summarize
+
+```
+python3 tools/summarize.py sessions/*.jsonl
+python3 tools/summarize.py --json sessions/wolf-20261211-120000.jsonl
+```
+
+The script prints the phase timeline, every mark with the nearest and top-suspect Chief, per-Chief stats (speed, teleports, fangs, projectiles, marks won) and the top suspect moments to label next.
+
+## What is a guess
+
+The HUD marks estimates:
+
+- **Frenzy**: +1 when the player takes damage with high knockback near the boss, +3 when a Chief disappears, -3 per 10s. True stacks are server-side.
+- **Charge cooldown**: 5s - 0.25s per stack. **Maul**: base + 50% per stack + true damage.
+- **Despawn timer**: 240s from first boss sighting.
+- **Phase**: from the boss HP in its name tag, at 66% and 33%. The tag gives both current and max HP.
+- **Possession suspect**: the boss entity is invisible while it sits inside a Chief. The mod first reads the boss wolf texture and collar colour. If they match one Chief's skin, that Chief is the suspect. If one Chief's skin changed at the hide, that Chief is the suspect. If neither exists, an 8M Chief tag on the hidden boss names the host only when the tag agrees with the nearest Chief. The tag must be fresh and its anchor must be within 2 blocks. A conflicting tag falls back to the nearest Chief within 3.5 blocks. When the boss jumps out, the suspect clears and the boss becomes the target. Polterage always targets the boss.
+- **Auto mark**: the skin, boss-tag or position match is logged as `auto_mark`, so a fight needs no manual `/pw mark`. Check `/pw status` for the current suspect.
+
+## Found from name tags
+
+The 2026-12-11 00:01 session logged the tags for the first time:
+
+- Boss: `[Lv512] ☠ Packmaster Soul 60M/60M❤`
+- Alphas: `[Lv356] ☠ Warrior Wolf`, `Ranger Wolf`, `Howling Wolf`, `Explosive Wolf`, all `8M/8M❤`
+- Summon: `[Lv320] Follower Soul 3M/3M❤`
+
+The mod now reads these tags, keeps the boss and summons out of the Chief list, and shows the tag name in the tracker. It locks the boss by its 60M tag and entity HP, so a Chief cannot take the boss slot.
+
+## Still unknown
+
+Hypixel sends no vanilla boss bar, so HP comes from the boss entity metadata. The first two sessions showed normal wolf hitbox 0.85 and boss/Chief hitbox 1.06. The name tags name the boss and the four Alphas. The 00:18 session showed the boss invisible while it sat on one Chief, then visible after it jumped out. The 09:14 session recorded live `wolf_skin` data; its boss skin is the default snowy texture, so the skin path has no match and the host name tag is the useful signal. The measurement still has undecided hides where the hidden target differs from the jump-out position or no jump-out Chief exists and no fresh sole tag is present. A manual `/pw mark` or a live skin match on those hides would settle them. The exact damage needed to force the boss out also remains unproven.

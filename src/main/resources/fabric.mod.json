@@ -1,0 +1,23 @@
+{
+	"schemaVersion": 1,
+	"id": "packwatch",
+	"version": "${version}",
+	"name": "Packwatch",
+	"description": "Wolf Slayer recorder and solvers for Hypixel SkyBlock. Records boss and Alpha Chief signals so possession tells can be found from real data.",
+	"authors": [
+		"you"
+	],
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"dev.packwatch.Packwatch"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.2",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}
