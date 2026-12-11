@@ -7,8 +7,13 @@ Evidence order:
      out from the selector, which sees only the last hidden tick.
   3. a skin match recorded while the boss is hidden
   4. a fresh sole tag is a fallback truth and is attributed as tag_sole
-Every case names its deciding source and outcome, and every undecided case
-names what would settle it.
+
+When the jump-out is missing, or the boss has already moved more than 1.5
+blocks from its last hidden position, a clear direct contact at the last
+hidden tick is used instead. Contact means one Chief within 0.75 blocks,
+a gap of at least 0.30 blocks to the next Chief, and the same Chief on the
+last two hidden samples. Contact only resolves a case that the old truth
+left undecided; it never changes an already decided case.
 """
 import argparse
 import glob
@@ -81,6 +86,79 @@ def position_for_hide(ticks, names, end):
     return (name, dist) if dist <= 3.5 else (None, dist)
 
 
+def last_hidden_row(ticks, start, end):
+    """The final tick that still records the boss as hidden on a Chief."""
+    selected = [x for x in ticks if start <= x["t"] <= end]
+    for row in reversed(selected):
+        if row["kind"] == "chief" and row["reason"].startswith("hidden"):
+            return row
+    return None
+
+
+def contact_for_hide(ticks, start, end):
+    """A direct boss-to-Chief contact at the end of a hide.
+
+    A bare nearest point is not enough: require a small distance and a clear
+    gap to the next Chief, and require the same Chief on the last two hidden
+    samples. This rejects a boss that is only passing through.
+    """
+    row = last_hidden_row(ticks, start, end)
+    if row is None or not row["near"]:
+        return None, "no hidden tick", row
+    dist, _wid, name = row["near"][0]
+    gap = row["near"][1][0] - dist if len(row["near"]) > 1 else 999.0
+    second = row["near"][1][2] if len(row["near"]) > 1 else "none"
+    prev = [x for x in ticks if start <= x["t"] < row["t"]
+            and x["reason"].startswith("hidden")]
+    stable = bool(prev and prev[-1]["near"] and prev[-1]["near"][0][2] == name)
+    note = "nearest=%s d=%.2f gap=%.2f next=%s stable=%s" % (name, dist, gap, second, stable)
+    if dist <= 0.75 and gap >= 0.30 and stable:
+        return name, note, row
+    return None, note, row
+
+
+def first_visible_row(ticks, end):
+    return next((x for x in ticks if x["t"] > end
+                 and x["reason"] in ("jump-out", "boss-out", "polterage")), None)
+
+
+def boss_move_after_hide(hidden_row, visible_row):
+    if hidden_row is None or visible_row is None:
+        return None
+    a = hidden_row.get("boss") or {}
+    b = visible_row.get("boss") or {}
+    if not a or not b:
+        return None
+    return ((a.get("x", 0) - b.get("x", 0)) ** 2
+            + (a.get("y", 0) - b.get("y", 0)) ** 2
+            + (a.get("z", 0) - b.get("z", 0)) ** 2) ** 0.5
+
+
+def contact_selfcheck():
+    def row(tick, host, dist, prev_reason="hidden"):
+        return {"t": tick, "kind": "chief", "reason": prev_reason,
+                "near": [(dist, "id-" + host, host),
+                         (dist + 0.80, "id-next", "Next")]}
+
+    cases = [
+        ([row(0, "Warrior", 0.10), row(50, "Warrior", 0.20)], "Warrior"),
+        ([row(0, "Warrior", 0.10), row(50, "Ranger", 0.20)], None),
+        ([row(0, "Warrior", 0.10), row(50, "Warrior", 0.80)], None),
+    ]
+    for ticks, want in cases:
+        got, _note, _row = contact_for_hide(ticks, 0, 50)
+        if got != want:
+            print("CONTACT FAIL", got, want)
+            return 1
+    hidden = {"boss": {"x": 0.0, "y": 0.0, "z": 0.0}}
+    visible = {"boss": {"x": 2.0, "y": 0.0, "z": 0.0}}
+    if boss_move_after_hide(hidden, visible) != 2.0 or boss_move_after_hide(hidden, None) is not None:
+        print("CONTACT FAIL movement guard")
+        return 1
+    print("CONTACT PASS")
+    return 0
+
+
 def live_pick(manual, skin, tag, pos, pos_dist):
     """The shipped TargetEvidence.pick rule in Python."""
     if manual:
@@ -134,7 +212,7 @@ def file_hash(paths):
 
 
 def main():
-    failures = selector_selfcheck()
+    failures = selector_selfcheck() + contact_selfcheck()
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", default=None)
     args = ap.parse_args()
@@ -185,32 +263,67 @@ def main():
                 visible = visible_geometry_for_hide(ticks, end)
                 skin = skin_for_hide(sub, names, start, end)
                 tag = tag_for_hide(sub, boss, start, end)
-                picked = None
+                contact, contact_note, hidden_row = contact_for_hide(ticks, start, end)
+                vis_row = first_visible_row(ticks, end)
+                move = boss_move_after_hide(hidden_row, vis_row)
+                old_picked = None
                 source = None
                 if manual:
-                    picked, source = manual, "manual"
+                    old_picked, source = manual, "manual"
                 elif visible:
-                    picked, source = visible, "jump_out"
+                    old_picked, source = visible, "jump_out"
                 elif skin:
-                    picked, source = skin, "skin"
+                    old_picked, source = skin, "skin"
                 elif tag:
-                    picked, source = tag, "tag_sole"
-                if picked is None:
-                    why = "no manual mark, no jump-out Chief, no skin label"
-                    if tag:
-                        why += " (tag %s was not used alone)" % tag
-                    undecided.append("%s f%d %.1f-%.1fs: %s; need /pw mark or skin match" % (
-                        base, fi, (start - t0) / 1000, (end - t0) / 1000, why))
-                    counts["target_post"]["none"] += 1
-                    counts["label_post"]["none"] += 1
-                    continue
-                pre_target = label_at(ticks, names, end)
-                pos, pos_dist = position_for_hide(ticks, names, end)
-                post_target, decision_source = live_pick(manual, skin, tag, pos, pos_dist)
-                if post_target is None or post_target != picked:
-                    undecided.append("%s f%d %.1f-%.1fs: target %s vs jump-out %s; need /pw mark or skin match" % (
-                        base, fi, (start - t0) / 1000, (end - t0) / 1000,
-                        post_target or "none", picked))
+                    old_picked, source = tag, "tag_sole"
+                end_pos = position_for_hide(ticks, names, end)
+                old_post, old_decision = live_pick(manual, skin, tag, end_pos[0], end_pos[1])
+                if old_picked is not None and old_post == old_picked:
+                    # Preserve every case that the old pipeline already rated.
+                    picked = old_picked
+                    pre_target = label_at(ticks, names, end)
+                    post_target, decision_source = old_post, old_decision
+                else:
+                    # The old truth is missing or conflicts with the live
+                    # target. Use direct contact at the last hidden tick. This
+                    # replaces a jump-out that was sampled after the boss had
+                    # already moved away from its host.
+                    unreliable = old_picked is None or vis_row is None or move is None or move > 1.5
+                    if contact and unreliable:
+                        pos_row = hidden_row
+                        pos, pos_dist = ((pos_row["near"][0][2], pos_row["near"][0][0])
+                                         if pos_row and pos_row["near"] else (None, -1))
+                        contact_post, contact_decision = live_pick(manual, skin, tag, pos, pos_dist)
+                        if contact_post == contact:
+                            picked = contact
+                            source = "contact"
+                            pre_target = label_at(ticks, names, hidden_row["t"])
+                            post_target, decision_source = contact_post, contact_decision
+                        else:
+                            undecided.append("%s f%d %.1f-%.1fs: old=%s; contact %s but live=%s; move=%s" % (
+                                base, fi, (start - t0) / 1000, (end - t0) / 1000,
+                                old_picked or old_post or "none", contact_note,
+                                contact_post or "none", "none" if move is None else "%.2f blocks" % move))
+                            counts["target_post"]["none"] += 1
+                            counts["label_post"]["none"] += 1
+                            continue
+                    else:
+                        why = "no manual mark, no usable jump-out, no clear contact, no skin label"
+                        why += "; last hidden %s" % contact_note
+                        if old_picked:
+                            why += "; old truth %s, live %s; jump-out move=%s" % (
+                                old_picked, old_post or "none",
+                                "none" if move is None else "%.2f blocks" % move)
+                        if tag:
+                            why += " (tag %s was not used alone)" % tag
+                        undecided.append("%s f%d %.1f-%.1fs: %s; need /pw mark or skin match" % (
+                            base, fi, (start - t0) / 1000, (end - t0) / 1000, why))
+                        counts["target_post"]["none"] += 1
+                        counts["label_post"]["none"] += 1
+                        continue
+                if post_target is None:
+                    undecided.append("%s f%d %.1f-%.1fs: no live position target; contact %s" % (
+                        base, fi, (start - t0) / 1000, (end - t0) / 1000, contact_note))
                     counts["target_post"]["none"] += 1
                     counts["label_post"]["none"] += 1
                     continue
@@ -245,6 +358,9 @@ def main():
                     base, fi, (start - t0) / 1000, (end - t0) / 1000,
                     picked, source, post_target or "none", decision_source,
                     pre_target or "none", pre_label or "none", outcome))
+                if "contact" == source:
+                    print("   contact: %s; jump-out move=%s" % (
+                        contact_note, "none" if move is None else "%.2f blocks" % move))
                 if pre_target != post_target or pre_label != post_target:
                     changed.append("%s f%d %.1fs evidence=%s truth=%s decision=%s from=%s pre_target=%s pre_label=%s" % (
                         base, fi, (end - t0) / 1000, source, picked,
