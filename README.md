@@ -23,7 +23,7 @@ When the boss hides inside a Chief, `/pw mark <Chief>` sets a manual target for 
 
 ## Menu and XP boxes
 
-`/pw menu` opens a small settings screen. It has buttons for HUD, ESP, XP boxes, hiding other Chiefs and auto record.
+`/pw` opens a small settings screen. `/pw menu` does the same. It has buttons for HUD, ESP, XP boxes, hiding other Chiefs and auto record.
 
 XP boxes are on by default. Every nearby experience orb gets a bright green screen box and an `XP n` label. The boxes work even when the tracker HUD is hidden. `/pw xp` toggles them, and the menu has the same toggle.
 
@@ -33,9 +33,9 @@ Type these in chat. The mod cancels them before they reach the server.
 
 | Command | Effect |
 |---|---|
+| `/pw` | Open the settings menu (`/pw menu` also works) |
 | `/pw start` | Start a recording |
 | `/pw stop` | Stop and close the file |
-| `/pw menu` | Open the settings menu |
 | `/pw hud` | Toggle the HUD |
 | `/pw esp` | Toggle the glow, particles and tracer (default on) |
 | `/pw xp` | Toggle bright XP-orb boxes (default on) |

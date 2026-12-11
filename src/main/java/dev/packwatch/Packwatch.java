@@ -47,7 +47,7 @@ public final class Packwatch implements ClientModInitializer {
 			return true;
 		}
 		String[] parts = trimmed.split("\\s+", 3);
-		String sub = parts.length > 1 ? parts[1].toLowerCase(Locale.ROOT) : "status";
+		String sub = parts.length > 1 ? parts[1].toLowerCase(Locale.ROOT) : "menu";
 		String arg = parts.length > 2 ? parts[2] : "";
 		Minecraft client = Minecraft.getInstance();
 		switch (sub) {
@@ -73,7 +73,7 @@ public final class Packwatch implements ClientModInitializer {
 				orbEspEnabled = !orbEspEnabled;
 				reply(client, "Packwatch: xp boxes " + (orbEspEnabled ? "on" : "off"));
 			}
-			case "menu" -> client.setScreenAndShow(new PackwatchMenuScreen());
+			case "menu" -> client.execute(() -> client.gui.setScreen(new PackwatchMenuScreen()));
 			case "hide" -> {
 				hideEnabled = !hideEnabled;
 				reply(client, "Packwatch: hide " + (hideEnabled ? "on" : "off"));
@@ -92,7 +92,7 @@ public final class Packwatch implements ClientModInitializer {
 				reply(client, "Packwatch: noted.");
 			}
 			case "status" -> reply(client, session.statusText());
-			default -> reply(client, "Packwatch: menu | start | stop | hud | esp | xp | hide | auto | mark <label> | note <text> | status");
+			default -> reply(client, "Packwatch: /pw = menu | start | stop | hud | esp | xp | hide | auto | mark <label> | note <text> | status");
 		}
 		return false;
 	}

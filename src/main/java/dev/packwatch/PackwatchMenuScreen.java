@@ -45,7 +45,8 @@ public final class PackwatchMenuScreen extends Screen {
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial) {
-		super.extractBackground(graphics, mouseX, mouseY, partial);
+		// Screen.extractRenderStateWithTooltipAndSubtitles already drew the background
+		// for this frame. A second background call throws "Can only blur once per frame".
 		int left = this.width / 2 - 112;
 		int top = 16;
 		int right = this.width / 2 + 112;
