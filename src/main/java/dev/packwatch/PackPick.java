@@ -26,7 +26,7 @@ public final class PackPick {
 		}
 		List<Candidate> pool = new ArrayList<>();
 		for (Candidate c : candidates) {
-			if (tagged ? (c.ownTag() || c.fresh()) : fresh ? c.fresh() : true) {
+			if (tagged ? (c.ownTag() || c.fresh()) : c.fresh()) {
 				pool.add(c);
 			}
 		}
@@ -97,9 +97,9 @@ public final class PackPick {
 				new Candidate(b, 3.0, 4.0, true, false, false),
 				new Candidate(c, 5.0, 6.0, true, false, false),
 				new Candidate(d, 1.0, 2.0, false, false, false));
-		failed += check("legacy named first", choose(legacy, 4, false), List.of(b, c, d, a));
+		failed += check("no signal no rows", choose(legacy, 4, false), List.of());
 		failed += check("tagged only empty", choose(legacy, 4, true), List.of());
-		failed += check("max", choose(legacy, 2, false), List.of(b, c));
+		failed += check("max", choose(untagged, 2, false), List.of(b, c));
 		failed += check("empty", choose(List.of(), 4, false), List.of());
 		if (failed > 0) {
 			System.out.println(failed + " FAILED");
