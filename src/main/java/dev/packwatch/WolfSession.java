@@ -976,8 +976,11 @@ public final class WolfSession {
 				if (w.entity == null || w.id.equals(bossWolfId) || w.hp <= 0 || w.hp >= bossMinHp()) {
 					continue;
 				}
-				if (chiefs.containsKey(w.id) || (w.ownBossTag && w.h >= 1.0)) {
-					if (w.hp < bossMinHp() && (w.ownBossTag || distance(w, boss) <= 40)) {
+				boolean spawnPack = w.firstSeenTick >= bossSpawnTick - 10
+						&& w.firstSeenTick <= bossSpawnTick + 30;
+				if (chiefs.containsKey(w.id) || (w.ownBossTag && w.h >= 1.0) || spawnPack) {
+					if (w.hp < bossMinHp() && (w.ownBossTag || spawnPack
+							|| distance(w, boss) <= 40)) {
 						own.add(w.id);
 					}
 				} else if (chiefLike(w)) {

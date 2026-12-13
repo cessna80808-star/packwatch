@@ -6,10 +6,9 @@ import java.util.UUID;
 
 /**
  * Picks the four HUD Chiefs. Your own "NAME's SLAYER BOSS" tag is the first
- * signal: when the fight has a tag, only tagged wolves can enter the rows.
- * Without a tag, only wolves that spawned with the boss (fresh) can enter.
- * Older foreign Chiefs can never fill a row. The named/boss-distance fallback
- * is used only when neither signal exists.
+ * signal, and a wolf that spawned with the boss (fresh) is also yours even
+ * when the tag missed it. Older foreign Chiefs can never fill a row. The
+ * named/boss-distance fallback is used only when neither signal exists.
  */
 public final class PackPick {
 	private PackPick() {
@@ -27,7 +26,7 @@ public final class PackPick {
 		}
 		List<Candidate> pool = new ArrayList<>();
 		for (Candidate c : candidates) {
-			if (tagged ? c.ownTag() : fresh ? c.fresh() : true) {
+			if (tagged ? (c.ownTag() || c.fresh()) : fresh ? c.fresh() : true) {
 				pool.add(c);
 			}
 		}
@@ -78,6 +77,12 @@ public final class PackPick {
 				new Candidate(c, 6.0, 7.0, false, true, true));
 		failed += check("tag wins over closer foreign", choose(mixed, 4, true), List.of(b, c));
 		failed += check("tag detected", choose(mixed, 4, false), List.of(b, c));
+		List<Candidate> partial = List.of(
+				new Candidate(a, 12.0, 14.0, true, false, false),
+				new Candidate(b, 4.0, 5.0, true, true, true),
+				new Candidate(c, 6.0, 7.0, false, false, true),
+				new Candidate(f1, 2.0, 3.0, true, false, false));
+		failed += check("tag plus spawn-fresh", choose(partial, 4, true), List.of(b, c));
 
 		List<Candidate> untagged = List.of(
 				new Candidate(a, 9.0, 10.0, false, false, false),
