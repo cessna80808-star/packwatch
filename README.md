@@ -4,13 +4,15 @@ Client-side Fabric mod for Minecraft **26.2** (Java 25). It records Wolf Slayer 
 
 The 0.28 update added T5 **Packmaster Soul** (60M HP, four Alpha Chiefs, possession phases). The boss wolf skin is the primary possession signal; position is the fallback. Settings are saved in `config/packwatch/settings.properties` and load on start.
 
+Version 1.0.0 is the first stable release. It locks your boss, hides other players' Chiefs and keeps your four Chiefs in the rows.
+
 ## Build
 
 ```
 gradle build
 ```
 
-Needs Java 25. Output: `build/libs/packwatch-0.2.2.jar`.
+Needs Java 25. Output: `build/libs/packwatch-1.0.0.jar`.
 Install that jar and Fabric API `0.161.1+26.2` in `.minecraft/mods` with Fabric Loader 0.20.1.
 
 ## Verification
