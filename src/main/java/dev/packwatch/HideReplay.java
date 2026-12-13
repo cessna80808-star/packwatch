@@ -41,6 +41,7 @@ public final class HideReplay {
 		int ownWronglyHidden;
 		int rowsForeign;
 		int rowGaps;
+		int failedTicks;
 		boolean taggedOnly;
 	}
 
@@ -55,6 +56,7 @@ public final class HideReplay {
 		Map<String, Fight> fights = new TreeMap<>();
 		String fight = null;
 		boolean bossOut = false;
+		boolean hideFailed = false;
 		List<Candidate> block = new ArrayList<>();
 		for (String line : Files.readAllLines(Path.of(args[0]), StandardCharsets.UTF_8)) {
 			if (line.isEmpty()) {
@@ -70,6 +72,7 @@ public final class HideReplay {
 				case "B" -> {
 					fight = p[1];
 					bossOut = p[3].equals("1");
+					hideFailed = p[4].equals("1");
 					block.clear();
 				}
 				case "C" -> {
@@ -88,7 +91,7 @@ public final class HideReplay {
 				}
 				case "E" -> {
 					if (fight != null && !block.isEmpty()) {
-						process(fights.get(fight), bossOut, block);
+						process(fights.get(fight), bossOut, hideFailed, block);
 					}
 				}
 				default -> {
@@ -107,6 +110,7 @@ public final class HideReplay {
 		int ow = 0;
 		int rows = 0;
 		int gaps = 0;
+		int failedTicks = 0;
 		int ticks = 0;
 		for (Map.Entry<String, Fight> e : fights.entrySet()) {
 			Fight f = e.getValue();
@@ -118,18 +122,19 @@ public final class HideReplay {
 			ow += f.ownWronglyHidden;
 			rows += f.rowsForeign;
 			gaps += f.rowGaps;
+			failedTicks += f.failedTicks;
 			ticks += f.ticks;
-			System.out.printf("FIGHT %s boss=%s ticks=%d foreign_hidden=%d foreign_leaked=%d "
+			System.out.printf("FIGHT %s boss=%s ticks=%d failed_ticks=%d foreign_hidden=%d foreign_leaked=%d "
 							+ "follower_hidden=%d follower_leaked=%d own_kept=%d "
 							+ "own_wrongly_hidden=%d rows_foreign=%d row_gaps=%d%n",
 					e.getKey(), f.boss.length() >= 8 ? f.boss.substring(0, 8) : f.boss, f.ticks,
-					f.foreignHidden, f.foreignLeaked, f.followerHidden, f.followerLeaked,
-					f.ownKept, f.ownWronglyHidden, f.rowsForeign, f.rowGaps);
+					f.failedTicks, f.foreignHidden, f.foreignLeaked, f.followerHidden,
+					f.followerLeaked, f.ownKept, f.ownWronglyHidden, f.rowsForeign, f.rowGaps);
 		}
-		System.out.printf("TOTAL fights=%d ticks=%d foreign_hidden=%d foreign_leaked=%d "
-						+ "follower_hidden=%d follower_leaked=%d own_kept=%d "
+		System.out.printf("TOTAL fights=%d ticks=%d failed_ticks=%d foreign_hidden=%d "
+						+ "foreign_leaked=%d follower_hidden=%d follower_leaked=%d own_kept=%d "
 						+ "own_wrongly_hidden=%d rows_foreign=%d row_gaps=%d%n",
-				fights.size(), ticks, fh, fl, vh, vl, ok, ow, rows, gaps);
+				fights.size(), ticks, failedTicks, fh, fl, vh, vl, ok, ow, rows, gaps);
 		boolean pass = fl == 0 && vl == 0 && ow == 0 && rows == 0 && gaps == 0;
 		System.out.println(pass ? "HIDE CHECK PASS" : "HIDE CHECK FAIL");
 		if (!pass) {
@@ -137,8 +142,11 @@ public final class HideReplay {
 		}
 	}
 
-	private static void process(Fight f, boolean bossOut, List<Candidate> block) {
+	private static void process(Fight f, boolean bossOut, boolean hideFailed, List<Candidate> block) {
 		f.ticks++;
+		if (hideFailed) {
+			f.failedTicks++;
+		}
 		List<UUID> own = new ArrayList<>();
 		List<UUID> foreign = new ArrayList<>();
 		List<PackPick.Candidate> pack = new ArrayList<>();
@@ -157,7 +165,7 @@ public final class HideReplay {
 				suspect = id;
 			}
 		}
-		Set<UUID> hidden = new HashSet<>(HidePlan.choose(true, false, true, suspect, own, foreign));
+		Set<UUID> hidden = new HashSet<>(HidePlan.choose(true, hideFailed, true, suspect, own, foreign));
 		int ownEligible = 0;
 		for (Candidate c : block) {
 			if (c.own && c.packEligible) {

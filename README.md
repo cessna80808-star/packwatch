@@ -4,7 +4,7 @@ Client-side Fabric mod for Minecraft **26.2** (Java 25). It records Wolf Slayer 
 
 The 0.28 update added T5 **Packmaster Soul** (60M HP, four Alpha Chiefs, possession phases). The boss wolf skin is the primary possession signal; position is the fallback. Settings are saved in `config/packwatch/settings.properties` and load on start.
 
-Version 1.0.0 is the first stable release. It locks your boss, hides other players' Chiefs and keeps your four Chiefs in the rows.
+Version 1.0 is the first stable release. It locks your boss, hides other players' Chiefs and keeps your four Chiefs in the rows. Version 1.0.1 keeps foreign Chiefs hidden after a hide failure.
 
 ## Build
 
@@ -12,7 +12,7 @@ Version 1.0.0 is the first stable release. It locks your boss, hides other playe
 gradle build
 ```
 
-Needs Java 25. Output: `build/libs/packwatch-1.0.0.jar`.
+Needs Java 25. Output: `build/libs/packwatch-1.0.1.jar`.
 Install that jar and Fabric API `0.161.1+26.2` in `.minecraft/mods` with Fabric Loader 0.20.1.
 
 ## Verification
@@ -23,7 +23,7 @@ Run these from the project root after `gradle build`. The replay and measure che
 |---|---|
 | `gradle build` | The source compiles and makes the jar. |
 | `java -cp build/classes/java/main dev.packwatch.PackOwn` | The own-pack rule: tagged and spawn-fresh Chiefs are yours; a follower or a normal wolf is not, even when it spawned with the boss. |
-| `java -cp build/classes/java/main dev.packwatch.HidePlan` | While your boss is out, your four stay visible and foreign Chiefs and followers hide; while it is hidden, only the host stays visible. |
+| `java -cp build/classes/java/main dev.packwatch.HidePlan` | While your boss is out, your four stay visible and foreign Chiefs and followers hide; while it is hidden, only the host stays visible. Foreign Chiefs keep hiding after a hide failure. |
 | `java -cp build/classes/java/main dev.packwatch.PackPick` | The four HUD rows take tagged or spawn-fresh Chiefs only, prefer the tag, then rank by name and boss distance, and never fill with an older foreign Chief. With no tag and no spawn-fresh wolf, no row is filled. |
 | `java -cp build/classes/java/main dev.packwatch.BossPick` | The boss lock takes your tagged or fresh boss, not an older foreign boss. |
 | `java -cp build/classes/java/main dev.packwatch.HiddenTarget` | The contact-hold target rule keeps the current host and switches only on a clear contact. |
@@ -32,7 +32,7 @@ Run these from the project root after `gradle build`. The replay and measure che
 | `java -cp build/classes/java/main dev.packwatch.TargetEvidence` | The target priority: manual mark, held host, skin, then tag. |
 | `python3 tools/replay.py --selfcheck` | The deterministic skin cases: texture match, collar collision, collar-only change, unlearned skin, unknown skin and stale skin. |
 | `python3 tools/measure_targets.py --dir sessions/snapshot-20261211` | Target identification over the recorded hides: 136 decided, 0 wrong, and 97.40% of hidden ticks correct. |
-| `python3 tools/hide_replay.py` | The hide and row proof over the recorded fights: per-fight foreign hidden/leaked, follower hidden/leaked, own kept/wrongly hidden, foreign rows and own-row gaps. |
+| `python3 tools/hide_replay.py` | The hide and row proof over the recorded fights: per-fight foreign hidden/leaked, follower hidden/leaked, own kept/wrongly hidden, foreign rows and own-row gaps. It includes the recorded `hide_fail` path and requires foreign Chiefs to stay hidden. |
 
 The hide replay prints `HIDE CHECK PASS` only when foreign leaks, own Chiefs wrongly hidden, foreign rows and own-row gaps are all zero. The current result is 65 fights and 7019 ticks: 520 foreign Chief ticks hidden with 0 leaked, 227 follower ticks hidden with 0 leaked, 13729 own Chief ticks kept with 0 wrongly hidden, 0 foreign rows and 0 row gaps.
 
@@ -46,7 +46,7 @@ When the boss hides inside a Chief, `/pw mark <Chief>` sets a manual target for 
 
 The banner shows the time in the current state: `hidden 1.2s` on the suspect banner, and `3.0s` or `hide soon` on the `BOSS OUT` banner. Recorded hides last 0.5-4.5s, median 2.1s, and the boss is out for about 4-6s. A phase alert (`PHASE 2 · 66%` or `PHASE 3 · 33%`) shows for 4s under the banner. The panel also shows session kills and the best fight time after the Chief rows.
 
-`/pw hide` keeps your four Chiefs visible while your boss is out, so the screen shows the real pack. Every other Chief-like wolf hides: Chiefs that belong to another player's boss, and stray Sven followers. While your boss is hidden inside a Chief, your other Chiefs hide and only the host stays visible. It never hides a wolf at boss HP. If the suspect disappears while the boss is still alive, the mod shows all Chiefs again and stops hiding for that fight (`hide_fail` in the log). The HUD rows follow the same rule: a row needs your `<name>'s SLAYER BOSS` tag or a spawn with your boss, so an older foreign Chief cannot fill a row.
+`/pw hide` keeps your four Chiefs visible while your boss is out, so the screen shows the real pack. Every other Chief-like wolf hides: Chiefs that belong to another player's boss, and stray Sven followers. While your boss is hidden inside a Chief, your other Chiefs hide and only the host stays visible. It never hides a wolf at boss HP. If the suspect disappears while the boss is still alive, the mod shows all your Chiefs again and stops hiding your own pack for that fight (`hide_fail` in the log). Foreign Chiefs keep hiding. The HUD rows follow the same rule: a row needs your `<name>'s SLAYER BOSS` tag or a spawn with your boss, so an older foreign Chief cannot fill a row.
 
 ## Menu and Chief box
 
@@ -112,7 +112,7 @@ Marks and auto marks store `suspect`, `suspect_name`, `boss_invisible`, `nearest
 
 Run `python3 tools/replay.py --selfcheck` for the deterministic skin cases: texture match, collar collision, collar-only change, unlearned skin, unknown skin and stale skin. Run `java -cp build/classes/java/main dev.packwatch.SkinMatch` for the same checks on the Java matcher. Run `dev.packwatch.BossPick` for the multi-boss lock, including the recorded case of a fresh 1024 HP boss next to an older 19.8M boss, `dev.packwatch.HidePlan` for the hide cases (your four stay while the boss is out, foreign Chiefs and followers hide), and `dev.packwatch.PackPick` for the row rules (tag or spawn-fresh only, no foreign fill, no row when neither signal exists). Run `dev.packwatch.HiddenTarget` for the contact-hold cases and `dev.packwatch.TracerGeometry` for the tracer clamp. Run `dev.packwatch.PackOwn` for the own-pack rule, including a follower that spawned with the boss.
 
-Run `python3 tools/hide_replay.py` for the hide proof. It groups the snapshot by boss spawn, because the four Chiefs spawn with their boss, and runs the real `HidePlan` and `PackPick` over every boss tick. It prints one line per fight with foreign Chiefs hidden/leaked, followers hidden/leaked, own Chiefs kept/wrongly hidden, foreign HUD rows and own-row gaps. The check fails on any leak, wrong hide, foreign row or missing own row. Current result: 65 fights, 7019 ticks, 520 foreign Chief ticks hidden with 0 leaked, 227 follower ticks hidden with 0 leaked, 13729 own Chief ticks kept with 0 wrongly hidden, 0 foreign rows and 0 own-row gaps.
+Run `python3 tools/hide_replay.py` for the hide proof. It groups the snapshot by boss spawn, because the four Chiefs spawn with their boss, and runs the real `HidePlan` and `PackPick` over every boss tick. It carries the recorded `hide_fail` state, so foreign Chiefs must keep hiding after a hide failure. It prints one line per fight with foreign Chiefs hidden/leaked, followers hidden/leaked, own Chiefs kept/wrongly hidden, foreign HUD rows and own-row gaps. The check fails on any leak, wrong hide, foreign row or missing own row. Current result: 65 fights, 7019 ticks, 520 foreign Chief ticks hidden with 0 leaked, 227 follower ticks hidden with 0 leaked, 13729 own Chief ticks kept with 0 wrongly hidden, 0 foreign rows and 0 own-row gaps. 132 ticks follow a hide failure, and foreign Chiefs stay hidden on all of them.
 
 The replay applies the contact-hold position rule and rebuilds Chief skins from `wolf_spawn` and `wolf_skin`. It mirrors `HiddenTarget`. The boss-tag rule is measured separately by `tools/measure_targets.py`, because it needs the 8M tag seen on the invisible boss. An `auto_mark` is the label truth for the replay comparison.
 

@@ -15,11 +15,11 @@ public final class HidePlan {
 
 	public static List<UUID> choose(boolean hideEnabled, boolean hideFailed, boolean inFight,
 			UUID suspectId, List<UUID> ownChiefs, List<UUID> foreignChiefs) {
-		if (!hideEnabled || hideFailed || !inFight) {
+		if (!hideEnabled || !inFight) {
 			return List.of();
 		}
 		List<UUID> hide = new ArrayList<>(foreignChiefs);
-		if (suspectId != null) {
+		if (!hideFailed && suspectId != null) {
 			for (UUID id : ownChiefs) {
 				if (!id.equals(suspectId)) {
 					hide.add(id);
@@ -50,7 +50,8 @@ public final class HidePlan {
 				List.of(foreign, foreign2, follower));
 		failed += check("disabled shows all", choose(false, false, true, a, own, outside),
 				List.of());
-		failed += check("failed shows all", choose(true, true, true, a, own, outside), List.of());
+		failed += check("failed keeps own four", choose(true, true, true, a, own, outside),
+				List.of(foreign, foreign2, follower));
 		failed += check("no fight shows all", choose(true, false, false, a, own, outside),
 				List.of());
 		failed += check("empty", choose(true, false, true, null, List.of(), List.of()), List.of());

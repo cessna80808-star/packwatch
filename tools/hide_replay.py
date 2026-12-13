@@ -133,6 +133,8 @@ def main():
             start = int(chat.get("t", 0))
             end = int(chats[index + 1]["t"]) if index + 1 < len(chats) else start + 120_000
             fight_id = f"{session}:{index}"
+            fails = [int(e.get("t", 0)) for e in events
+                     if e.get("type") == "hide_fail" and start <= e.get("t", 0) < end]
             # Your boss spawns at the chat. Prefer the boss that carries your tag.
             near = [(t, wolf) for t, wolf in bosses if abs(t - start) <= 2000]
             if not near:
@@ -162,6 +164,7 @@ def main():
                 if state is None:
                     continue
                 boss_out = 0 if state["invisible"] else 1
+                failed = 1 if fails and fails[0] <= t else 0
                 foreign = {}
                 for wolf, s in series.items():
                     if wolf == truth:
@@ -203,7 +206,7 @@ def main():
                     own_c = [c for c in candidates if c["own"]]
                     if own_c:
                         suspect = min(own_c, key=lambda c: c["boss_dist"])["id"]
-                body.append(f"B\t{fight_id}\t{t}\t{boss_out}")
+                body.append(f"B\t{fight_id}\t{t}\t{boss_out}\t{failed}")
                 for c in candidates:
                     body.append("\t".join([
                         "C", c["id"], "1" if c["own"] else "0",

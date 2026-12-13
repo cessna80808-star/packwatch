@@ -7,8 +7,8 @@ import java.util.UUID;
 /**
  * Picks the four HUD Chiefs. Your own "NAME's SLAYER BOSS" tag is the first
  * signal, and a wolf that spawned with the boss (fresh) is also yours even
- * when the tag missed it. Older foreign Chiefs can never fill a row. The
- * named/boss-distance fallback is used only when neither signal exists.
+ * when the tag missed it. Older foreign Chiefs can never fill a row. With
+ * neither signal, no row is filled.
  */
 public final class PackPick {
 	private PackPick() {
