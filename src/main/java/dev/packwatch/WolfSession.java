@@ -976,9 +976,9 @@ public final class WolfSession {
 				if (w.entity == null || w.id.equals(bossWolfId) || w.hp <= 0 || w.hp >= bossMinHp()) {
 					continue;
 				}
-				boolean spawnPack = w.firstSeenTick >= bossSpawnTick - 10
-						&& w.firstSeenTick <= bossSpawnTick + 30;
-				if (chiefs.containsKey(w.id) || (w.ownBossTag && w.h >= 1.0) || spawnPack) {
+				boolean spawnPack = PackOwn.spawnFresh(w.firstSeenTick, bossSpawnTick);
+				if (PackOwn.isOwn(chiefs.containsKey(w.id), w.ownBossTag, spawnPack,
+						"follower".equals(w.role), w.h)) {
 					if (w.hp < bossMinHp() && (w.ownBossTag || spawnPack
 							|| distance(w, boss) <= 40)) {
 						own.add(w.id);
@@ -1330,11 +1330,11 @@ public final class WolfSession {
 				continue;
 			}
 			boolean named = "chief".equals(w.role) || !chiefNameFromTag(w.tag).isEmpty();
-			boolean fresh = w.firstSeenTick >= bossSpawnTick - 10
-					&& w.firstSeenTick <= bossSpawnTick + 30;
+			boolean fresh = PackOwn.spawnFresh(w.firstSeenTick, bossSpawnTick);
 			candidates.add(new PackPick.Candidate(w.id, bossDist, w.dist, named, w.ownBossTag, fresh));
 		}
-		for (UUID id : PackPick.choose(candidates, 4, ownTagSeen)) {
+		List<UUID> picked = PackPick.choose(candidates, 4, ownTagSeen);
+		for (UUID id : picked) {
 			if (chiefs.size() >= 4) {
 				break;
 			}
@@ -1345,6 +1345,34 @@ public final class WolfSession {
 			if (w != null) {
 				addChief(w);
 			}
+		}
+		for (UUID id : new ArrayList<>(chiefs.keySet())) {
+			if (picked.contains(id)) {
+				continue;
+			}
+			WolfObs w = wolves.get(id);
+			if (w == null) {
+				continue;
+			}
+			boolean own = PackOwn.isOwn(false, w.ownBossTag,
+					PackOwn.spawnFresh(w.firstSeenTick, bossSpawnTick),
+					"follower".equals(w.role), w.h);
+			if (own) {
+				continue;
+			}
+			Chief removed = chiefs.remove(id);
+			if (id.equals(glowingChief)) {
+				setGlow(id, false);
+				glowingChief = null;
+			}
+			if (hiddenChiefs.remove(id)) {
+				unhide(id);
+			}
+			if (id.equals(suspectId)) {
+				suspectId = null;
+			}
+			Packwatch.recorder.log("chief_drop", "id", id, "reason", "not_in_pack",
+					"name", removed == null ? "" : removed.name);
 		}
 	}
 

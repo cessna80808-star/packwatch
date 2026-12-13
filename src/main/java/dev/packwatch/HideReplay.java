@@ -40,6 +40,7 @@ public final class HideReplay {
 		int ownKept;
 		int ownWronglyHidden;
 		int rowsForeign;
+		int rowGaps;
 		boolean taggedOnly;
 	}
 
@@ -105,6 +106,7 @@ public final class HideReplay {
 		int ok = 0;
 		int ow = 0;
 		int rows = 0;
+		int gaps = 0;
 		int ticks = 0;
 		for (Map.Entry<String, Fight> e : fights.entrySet()) {
 			Fight f = e.getValue();
@@ -115,19 +117,20 @@ public final class HideReplay {
 			ok += f.ownKept;
 			ow += f.ownWronglyHidden;
 			rows += f.rowsForeign;
+			gaps += f.rowGaps;
 			ticks += f.ticks;
 			System.out.printf("FIGHT %s boss=%s ticks=%d foreign_hidden=%d foreign_leaked=%d "
 							+ "follower_hidden=%d follower_leaked=%d own_kept=%d "
-							+ "own_wrongly_hidden=%d rows_foreign=%d%n",
+							+ "own_wrongly_hidden=%d rows_foreign=%d row_gaps=%d%n",
 					e.getKey(), f.boss.length() >= 8 ? f.boss.substring(0, 8) : f.boss, f.ticks,
 					f.foreignHidden, f.foreignLeaked, f.followerHidden, f.followerLeaked,
-					f.ownKept, f.ownWronglyHidden, f.rowsForeign);
+					f.ownKept, f.ownWronglyHidden, f.rowsForeign, f.rowGaps);
 		}
 		System.out.printf("TOTAL fights=%d ticks=%d foreign_hidden=%d foreign_leaked=%d "
 						+ "follower_hidden=%d follower_leaked=%d own_kept=%d "
-						+ "own_wrongly_hidden=%d rows_foreign=%d%n",
-				fights.size(), ticks, fh, fl, vh, vl, ok, ow, rows);
-		boolean pass = fl == 0 && vl == 0 && ow == 0 && rows == 0;
+						+ "own_wrongly_hidden=%d rows_foreign=%d row_gaps=%d%n",
+				fights.size(), ticks, fh, fl, vh, vl, ok, ow, rows, gaps);
+		boolean pass = fl == 0 && vl == 0 && ow == 0 && rows == 0 && gaps == 0;
 		System.out.println(pass ? "HIDE CHECK PASS" : "HIDE CHECK FAIL");
 		if (!pass) {
 			System.exit(1);
@@ -155,11 +158,23 @@ public final class HideReplay {
 			}
 		}
 		Set<UUID> hidden = new HashSet<>(HidePlan.choose(true, false, true, suspect, own, foreign));
+		int ownEligible = 0;
+		for (Candidate c : block) {
+			if (c.own && c.packEligible) {
+				ownEligible++;
+			}
+		}
+		int rowsOwn = 0;
 		for (UUID id : PackPick.choose(pack, 4, f.taggedOnly)) {
 			Candidate c = find(block, id);
 			if (c != null && !c.own) {
 				f.rowsForeign++;
+			} else {
+				rowsOwn++;
 			}
+		}
+		if (rowsOwn != Math.min(4, ownEligible)) {
+			f.rowGaps++;
 		}
 		for (Candidate c : block) {
 			UUID id = UUID.fromString(c.id);
