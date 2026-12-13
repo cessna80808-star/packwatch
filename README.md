@@ -10,7 +10,7 @@ The 0.28 update added T5 **Packmaster Soul** (60M HP, four Alpha Chiefs, possess
 gradle build
 ```
 
-Needs Java 25. Output: `build/libs/packwatch-0.2.1.jar`.
+Needs Java 25. Output: `build/libs/packwatch-0.2.2.jar`.
 Install that jar and Fabric API `0.161.1+26.2` in `.minecraft/mods` with Fabric Loader 0.20.1.
 
 ## Tracker
@@ -19,11 +19,11 @@ The top-left panel appears during a fight. It shows the boss HP bar with 66% and
 
 When the boss hides inside a Chief, `/pw mark <Chief>` sets a manual target for the current hide. Without a manual mark, the mod uses a clear contact: one Chief within 0.75 blocks with a gap of at least 0.30 blocks to the next Chief. That Chief takes the target at once. Without a new clear contact, the mod holds the current host while it stays within 6 blocks, so a drifting boss or a Chief that walks closer cannot pull the marker off the host. The nearest Chief within 3.5 blocks starts the hold. If the boss is not near any Chief, the suspect clears. If no Chief is in position range, the mod matches the boss wolf skin to the Chief skins learned from the 8M name tags. If the skin has no match, a fresh hidden host tag is the sole fallback. A tag that is stale, is on a visible boss, or is farther than 2 blocks from the boss cannot set the target. The held host wins before the skin and tag tiers. When the boss jumps out, the suspect clears and the marker moves to the boss with a green `BOSS OUT` banner, because the boss is vulnerable for about 5s. During Polterage the boss is always the target. The target gets a glow outline, a banner at the top center, a dashed line from the crosshair to the target, and a column of orange and blue flame particles (all client-side). `/pw esp` toggles them. The line stays on when the tracker panel is hidden with `/pw hud`.
 
-**Other players' bosses.** When your boss spawns, the mod looks for the `<your name>'s SLAYER BOSS` tag. The tagged boss is locked as soon as its HP reports. After 1s a fresh wolf at half or more of the tier's max HP can also win, because the tag sometimes sits on the four Chiefs and misses a boss that stands farther away. While your tagged pack is on screen, the mod never takes an older boss. It reads HP only from the locked boss's name tag, so a boss next to you no longer moves your HP bar. Chiefs must be within 32 blocks of the locked boss, and a Chief more than 40 blocks away from it for 5s is dropped. Other Sven and Packmaster bosses are never Chiefs.
+**Other players' bosses.** When your boss spawns, the mod looks for the `<your name>'s SLAYER BOSS` tag. The tagged boss is locked as soon as its HP reports. After 1s a fresh wolf at half or more of the tier's max HP can also win, because the tag sometimes sits on the four Chiefs and misses a boss that stands farther away. While your tagged pack is on screen, the mod never takes an older boss. It reads HP only from the locked boss's name tag, so a boss next to you no longer moves your HP bar. Chiefs must be within 32 blocks of the locked boss, and a Chief more than 40 blocks away from it for 5s is dropped. Other Sven and Packmaster bosses are never Chiefs. While your boss is out, a Chief that did not spawn with it is hidden even when it stands inside the lock radius, so another player's pack cannot take a row.
 
 The banner shows the time in the current state: `hidden 1.2s` on the suspect banner, and `3.0s` or `hide soon` on the `BOSS OUT` banner. Recorded hides last 0.5-4.5s, median 2.1s, and the boss is out for about 4-6s. A phase alert (`PHASE 2 · 66%` or `PHASE 3 · 33%`) shows for 4s under the banner. The panel also shows session kills and the best fight time after the Chief rows.
 
-`/pw hide` hides the other Chiefs on your client, so only the suspect is visible. When the boss is out, or during Polterage, it hides every Chief so the boss is the only wolf to hit. It never hides a wolf at boss HP. If the suspect disappears while the boss is still alive, the mod shows all Chiefs again and stops hiding for that fight (`hide_fail` in the log).
+`/pw hide` keeps your four Chiefs visible while your boss is out, so the screen shows the real pack. Every other Chief-like wolf hides: Chiefs that belong to another player's boss, and stray Sven followers. While your boss is hidden inside a Chief, your other Chiefs hide and only the host stays visible. It never hides a wolf at boss HP. If the suspect disappears while the boss is still alive, the mod shows all Chiefs again and stops hiding for that fight (`hide_fail` in the log). The HUD rows follow the same rule: a row needs your `<name>'s SLAYER BOSS` tag or a spawn with your boss, so an older foreign Chief cannot fill a row.
 
 ## Menu and Chief box
 
@@ -42,7 +42,7 @@ Type these in chat. The mod cancels them before they reach the server.
 | `/pw stop` | Stop and close the file |
 | `/pw hud` | Toggle the HUD |
 | `/pw esp` | Toggle the box, glow, particles and tracer (default on) |
-| `/pw hide` | Hide the other Chiefs; hide all Chiefs while the boss is out (default on) |
+| `/pw hide` | Hide foreign Chiefs and stray followers; keep your four visible while the boss is out (default on) |
 | `/pw reset` | Clear the current fight but keep the session kills |
 | `/pw auto` | Auto record on slayer quest start / Restless Cave line (default on) |
 | `/pw mark <label>` | Write a marker with boss, tier, HP, distance, solver target and skin |
@@ -87,7 +87,9 @@ For each hidden window it prints a tell table: boss position, visibility, Chief 
 
 Marks and auto marks store `suspect`, `suspect_name`, `boss_invisible`, `nearest_chief`, `nearest_dist`, `texture` and `phase`, so future marks can be compared directly. A no-match auto mark keeps `label` empty and stores `reason`, `detail`, `texture` and `collar`, so the gap is visible.
 
-Run `python3 tools/replay.py --selfcheck` for the deterministic skin cases: texture match, collar collision, collar-only change, unlearned skin, unknown skin and stale skin. Run `java -cp build/classes/java/main dev.packwatch.SkinMatch` for the same checks on the Java matcher. Run `dev.packwatch.BossPick` for the multi-boss lock, including the recorded case of a fresh 1024 HP boss next to an older 19.8M boss, and `dev.packwatch.HidePlan` for the hide cases.
+Run `python3 tools/replay.py --selfcheck` for the deterministic skin cases: texture match, collar collision, collar-only change, unlearned skin, unknown skin and stale skin. Run `java -cp build/classes/java/main dev.packwatch.SkinMatch` for the same checks on the Java matcher. Run `dev.packwatch.BossPick` for the multi-boss lock, including the recorded case of a fresh 1024 HP boss next to an older 19.8M boss, `dev.packwatch.HidePlan` for the hide cases (your four stay while the boss is out, foreign Chiefs and followers hide), and `dev.packwatch.PackPick` for the row rules (tag first, spawn-fresh second, no foreign fill).
+
+Run `python3 tools/hide_replay.py` for the hide proof. It groups the snapshot by boss spawn, because the four Chiefs spawn with their boss, and runs the real `HidePlan` and `PackPick` over every boss tick. It prints one line per fight with foreign Chiefs hidden/leaked, followers hidden/leaked, own Chiefs kept/wrongly hidden and foreign HUD rows. The check fails on any leak, wrong hide or foreign row. Current result: 65 fights, 7019 ticks, 520 foreign Chief ticks hidden with 0 leaked, 227 follower ticks hidden with 0 leaked, 13729 own Chief ticks kept with 0 wrongly hidden, and 0 foreign rows.
 
 The replay applies the contact-hold position rule and rebuilds Chief skins from `wolf_spawn` and `wolf_skin`. It mirrors `HiddenTarget`. The boss-tag rule is measured separately by `tools/measure_targets.py`, because it needs the 8M tag seen on the invisible boss. An `auto_mark` is the label truth for the replay comparison.
 

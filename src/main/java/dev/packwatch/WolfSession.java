@@ -85,6 +85,7 @@ public final class WolfSession {
 	private long skinMarkAt;
 	private boolean skinConflictLogged;
 	private boolean hideFailed;
+	private boolean ownTagSeen;
 	private final Set<UUID> hiddenChiefs = new HashSet<>();
 	private String lastFlickerName = "";
 	private long lastFlickerAt;
@@ -963,21 +964,29 @@ public final class WolfSession {
 
 	private void applyHider() {
 		WolfObs boss = bossWolfId == null ? null : wolves.get(bossWolfId);
-		List<UUID> low = new ArrayList<>();
-		for (Chief c : chiefs.values()) {
-			WolfObs w = wolves.get(c.id);
-			if (w != null && w.entity != null && w.hp < bossMinHp()
-					&& (boss == null || distance(w, boss) <= 40)) {
-				low.add(c.id);
-			}
-		}
-		UUID host = suspectId;
+		UUID host = bossOut ? null : suspectId;
 		WolfObs hostWolf = host == null ? null : wolves.get(host);
 		if (hostWolf == null || hostWolf.hp >= bossMinHp()) {
 			host = null;
 		}
+		List<UUID> own = new ArrayList<>();
+		List<UUID> foreign = new ArrayList<>();
+		if (bossSeenAt > 0 && boss != null) {
+			for (WolfObs w : wolves.values()) {
+				if (w.entity == null || w.id.equals(bossWolfId) || w.hp <= 0 || w.hp >= bossMinHp()) {
+					continue;
+				}
+				if (chiefs.containsKey(w.id) || (w.ownBossTag && w.h >= 1.0)) {
+					if (w.hp < bossMinHp() && (w.ownBossTag || distance(w, boss) <= 40)) {
+						own.add(w.id);
+					}
+				} else if (chiefLike(w)) {
+					foreign.add(w.id);
+				}
+			}
+		}
 		List<UUID> want = HidePlan.choose(Packwatch.hideEnabled, hideFailed, bossSeenAt > 0,
-				bossOut, phase == PHASE_POLTERAGE, host, low);
+				host, own, foreign);
 		hideTarget = host;
 		Set<UUID> wantSet = new HashSet<>(want);
 		for (UUID id : new ArrayList<>(hiddenChiefs)) {
@@ -1128,6 +1137,7 @@ public final class WolfSession {
 			String playerName = client.player.getName().getString().toLowerCase(Locale.ROOT);
 			if (text.toLowerCase(Locale.ROOT).contains(playerName + "'s slayer boss")) {
 				near.ownBossTag = true;
+				ownTagSeen = true;
 			}
 			if (bossTag && near.hp < bossMinHp()) {
 				role = "";
@@ -1303,32 +1313,48 @@ public final class WolfSession {
 
 	private void syncChiefs() {
 		WolfObs boss = bossWolfId == null ? null : wolves.get(bossWolfId);
-		for (WolfObs w : wolves.values()) {
-			if (chiefs.containsKey(w.id) || "boss".equals(w.role) || "follower".equals(w.role)
-					|| w.id.equals(bossWolfId) || w.hp >= bossMinHp()) {
-				continue;
-			}
-			if ("chief".equals(w.role) || w.name.toLowerCase(Locale.ROOT).contains("chief")) {
-				if (boss == null || distance(w, boss) > 32) {
-					continue;
-				}
-				addChief(w);
-			}
-		}
-		if (chiefs.size() >= 4 || bossSeenAt == 0 || boss == null) {
+		if (bossSeenAt == 0 || boss == null) {
 			return;
 		}
-		List<WolfObs> near = new ArrayList<>(wolves.values());
-		near.removeIf(w -> chiefs.containsKey(w.id) || "boss".equals(w.role) || "follower".equals(w.role)
-				|| w.id.equals(bossWolfId) || w.dist > 24 || w.h < 1.0 || w.hp >= bossMinHp()
-				|| distance(w, boss) > 32);
-		near.sort((a, b) -> Double.compare(a.dist, b.dist));
-		for (WolfObs w : near) {
+		List<PackPick.Candidate> candidates = new ArrayList<>();
+		for (WolfObs w : wolves.values()) {
+			if (w.entity == null || w.id.equals(bossWolfId) || w.hp <= 0 || w.hp >= bossMinHp()
+					|| "follower".equals(w.role) || w.h < 1.0) {
+				continue;
+			}
+			double bossDist = distance(w, boss);
+			if (bossDist < 0 || bossDist > 32) {
+				continue;
+			}
+			boolean named = "chief".equals(w.role) || !chiefNameFromTag(w.tag).isEmpty();
+			boolean fresh = w.firstSeenTick >= bossSpawnTick - 10
+					&& w.firstSeenTick <= bossSpawnTick + 30;
+			candidates.add(new PackPick.Candidate(w.id, bossDist, w.dist, named, w.ownBossTag, fresh));
+		}
+		for (UUID id : PackPick.choose(candidates, 4, ownTagSeen)) {
 			if (chiefs.size() >= 4) {
 				break;
 			}
-			addChief(w);
+			if (chiefs.containsKey(id)) {
+				continue;
+			}
+			WolfObs w = wolves.get(id);
+			if (w != null) {
+				addChief(w);
+			}
 		}
+	}
+
+	/** A wolf that looks like a Chief or a stray follower, not your boss. */
+	private boolean chiefLike(WolfObs w) {
+		if ("follower".equals(w.role) || "chief".equals(w.role)) {
+			return true;
+		}
+		if (!chiefNameFromTag(w.tag).isEmpty()) {
+			return true;
+		}
+		double floor = tier >= 1 && tier <= 5 ? TIER_HP[tier] * 0.05 : 5_000;
+		return w.h >= 1.0 && w.hp >= floor;
 	}
 
 	private void addChief(WolfObs w) {
@@ -1656,6 +1682,7 @@ public final class WolfSession {
 	}
 
 	private void resetAll() {
+		ownTagSeen = false;
 		bossWolfId = null;
 		bossTargetId = null;
 		lastPossessedChief = null;

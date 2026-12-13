@@ -5,33 +5,28 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Pure decision for which Chiefs the client makes invisible.
- * An empty result means every Chief is visible.
+ * Pure hide decision. Foreign Chiefs (other bosses, stray followers) always
+ * hide. Your own four stay visible while the boss is out. While the boss is
+ * hidden inside a Chief, only that host stays visible.
  */
 public final class HidePlan {
 	private HidePlan() {
 	}
 
 	public static List<UUID> choose(boolean hideEnabled, boolean hideFailed, boolean inFight,
-			boolean bossOut, boolean polterage, UUID suspectId, List<UUID> lowHpChiefs) {
+			UUID suspectId, List<UUID> ownChiefs, List<UUID> foreignChiefs) {
 		if (!hideEnabled || hideFailed || !inFight) {
 			return List.of();
 		}
+		List<UUID> hide = new ArrayList<>(foreignChiefs);
 		if (suspectId != null) {
-			// The boss is inside a Chief: keep the host visible, hide the other three.
-			List<UUID> out = new ArrayList<>(lowHpChiefs.size());
-			for (UUID id : lowHpChiefs) {
+			for (UUID id : ownChiefs) {
 				if (!id.equals(suspectId)) {
-					out.add(id);
+					hide.add(id);
 				}
 			}
-			return out;
 		}
-		if (bossOut || polterage) {
-			// The boss is out: hide every Chief so it is the only wolf to hit.
-			return List.copyOf(lowHpChiefs);
-		}
-		return List.of();
+		return hide;
 	}
 
 	public static void main(String[] args) {
@@ -39,29 +34,26 @@ public final class HidePlan {
 		UUID b = UUID.fromString("00000000-0000-0000-0000-000000000002");
 		UUID c = UUID.fromString("00000000-0000-0000-0000-000000000003");
 		UUID d = UUID.fromString("00000000-0000-0000-0000-000000000004");
-		List<UUID> all = List.of(a, b, c, d);
+		UUID foreign = UUID.fromString("00000000-0000-0000-0000-000000000009");
+		UUID foreign2 = UUID.fromString("00000000-0000-0000-0000-00000000000b");
+		UUID follower = UUID.fromString("00000000-0000-0000-0000-00000000000a");
+		List<UUID> own = List.of(a, b, c, d);
+		List<UUID> outside = List.of(foreign, foreign2, follower);
 		int failed = 0;
 
-		failed += check("boss out hides all", choose(true, false, true, true, false, null, all),
-				all);
-		failed += check("polterage hides all", choose(true, false, true, false, true, null, all),
-				all);
-		failed += check("hidden with host hides others",
-				choose(true, false, true, false, false, a, all), List.of(b, c, d));
-		failed += check("hidden without host shows all",
-				choose(true, false, true, false, false, null, all), List.of());
-		failed += check("visible boss shows all", choose(true, false, true, false, false, null, all),
+		failed += check("boss out keeps own four", choose(true, false, true, null, own, outside),
+				List.of(foreign, foreign2, follower));
+		failed += check("host hides other own",
+				choose(true, false, true, a, own, outside), List.of(foreign, foreign2, follower, b, c, d));
+		failed += check("foreign always hides",
+				choose(true, false, true, null, List.of(), outside),
+				List.of(foreign, foreign2, follower));
+		failed += check("disabled shows all", choose(false, false, true, a, own, outside),
 				List.of());
-		failed += check("toggle off shows all", choose(false, false, true, true, false, null, all),
+		failed += check("failed shows all", choose(true, true, true, a, own, outside), List.of());
+		failed += check("no fight shows all", choose(true, false, false, a, own, outside),
 				List.of());
-		failed += check("failed hide shows all", choose(true, true, true, true, false, null, all),
-				List.of());
-		failed += check("no fight shows all", choose(true, false, false, true, false, null, all),
-				List.of());
-		failed += check("host not in low hp list hides all low",
-				choose(true, false, true, true, false, a, List.of(b, c)), List.of(b, c));
-		failed += check("single host hides nothing", choose(true, false, true, false, false, a, List.of(a)),
-				List.of());
+		failed += check("empty", choose(true, false, true, null, List.of(), List.of()), List.of());
 		if (failed > 0) {
 			System.out.println(failed + " FAILED");
 			System.exit(1);

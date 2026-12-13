@@ -24,7 +24,7 @@ import org.slf4j.LoggerFactory;
 
 public final class Packwatch implements ClientModInitializer {
 	public static final String MOD_ID = "packwatch";
-	public static final String VERSION = "0.2.1";
+	public static final String VERSION = "0.2.2";
 	public static final Logger LOG = LoggerFactory.getLogger(MOD_ID);
 
 	public static final Recorder recorder = new Recorder();
