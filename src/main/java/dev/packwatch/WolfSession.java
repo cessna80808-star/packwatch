@@ -95,6 +95,7 @@ public final class WolfSession {
 	private double prevY;
 	private double prevZ;
 	private long lastPlayerSample;
+	private long bossSpawnTick;
 	private String phaseAlertText = "";
 	private long phaseAlertAt;
 	private int kills;
@@ -182,14 +183,9 @@ public final class WolfSession {
 
 	/** The boss has far more HP than the Chiefs; max health is fake (1024). */
 	private WolfObs nearestBossWolf() {
-		double minHp = tier >= 1 && tier <= 5 ? TIER_HP[tier] * 0.15 : 10_000;
-		WolfObs best = null;
-		for (WolfObs w : wolves.values()) {
-			if (w.hp >= minHp && (best == null || w.dist < best.dist)) {
-				best = w;
-			}
-		}
-		return best;
+		// Only the locked boss. Before the lock there is no boss target, which is
+		// safer than pointing at another player's boss for a tick.
+		return bossWolfId == null ? null : wolves.get(bossWolfId);
 	}
 
 	public boolean inFight() {
@@ -327,6 +323,8 @@ public final class WolfSession {
 
 	/** Hypixel announces the boss in chat; the entity itself has no useful name tag. */
 	private void onBossSpawnChat(String text) {
+		// A new fight must not inherit the old boss or another player's pack.
+		resetBoss("boss_spawn");
 		String name = text;
 		int start = name.indexOf("The ");
 		if (start >= 0) {
@@ -343,6 +341,7 @@ public final class WolfSession {
 		bossName = name;
 		questActive = true;
 		bossSeenAt = System.currentTimeMillis();
+		bossSpawnTick = ticks;
 		bossHp = -1;
 		bossMaxHp = -1;
 		phase = -1;
@@ -431,6 +430,7 @@ public final class WolfSession {
 				boolean fresh = w == null;
 				if (w == null) {
 					w = new WolfObs(e.getUUID());
+					w.firstSeenTick = ticks;
 					wolves.put(w.id, w);
 				}
 				w.name = e.getName().getString();
@@ -472,13 +472,38 @@ public final class WolfSession {
 				if (w.invisible != wasInvisible) {
 					onVisibilityChange(w, wasInvisible);
 				}
-				if (tier >= 1 && tier <= 5 && w.hp >= TIER_HP[tier] * 0.15
-						&& (topHp == null || w.hp > topHp.hp)) {
-					topHp = w;
-				}
 			}
 		}
 
+		if (bossWolfId == null && bossSeenAt > 0) {
+			List<BossPick.Candidate> fresh = new ArrayList<>();
+			List<BossPick.Candidate> ownFresh = new ArrayList<>();
+			List<BossPick.Candidate> candidates = new ArrayList<>();
+			for (WolfObs w : wolves.values()) {
+				BossPick.Candidate candidate = new BossPick.Candidate(w.id, w.dist, w.hp);
+				candidates.add(candidate);
+				if (w.firstSeenTick >= bossSpawnTick - 10) {
+					fresh.add(candidate);
+					if (w.ownBossTag) {
+						ownFresh.add(candidate);
+					}
+				}
+			}
+			// Your boss spawned with the chat; old high-HP wolves are other players' bosses.
+			UUID pick = BossPick.choose(ownFresh, fresh, candidates, bossLockMinHp(),
+					BossPick.MAX_LOCK_DISTANCE, ticks - bossSpawnTick > 20,
+					ticks - bossSpawnTick > 100);
+			if (pick != null) {
+				bossWolfId = pick;
+				WolfObs picked = wolves.get(pick);
+				Packwatch.recorder.log("boss_id", "id", pick, "source", "nearest",
+						"hp", picked.hp, "dist", picked.dist);
+			}
+		}
+		WolfObs lockedBoss = bossWolfId == null ? null : wolves.get(bossWolfId);
+		if (lockedBoss != null && lockedBoss.hp >= bossMinHp()) {
+			topHp = lockedBoss;
+		}
 		if (topHp != null && tier >= 1 && tier <= 5 && bossSeenAt > 0 && bossHp < 0) {
 			bossHp = topHp.hp;
 			bossMaxHp = TIER_HP[tier];
@@ -937,10 +962,12 @@ public final class WolfSession {
 	}
 
 	private void applyHider() {
+		WolfObs boss = bossWolfId == null ? null : wolves.get(bossWolfId);
 		List<UUID> low = new ArrayList<>();
 		for (Chief c : chiefs.values()) {
 			WolfObs w = wolves.get(c.id);
-			if (w != null && w.entity != null && w.hp < bossMinHp()) {
+			if (w != null && w.entity != null && w.hp < bossMinHp()
+					&& (boss == null || distance(w, boss) <= 40)) {
 				low.add(c.id);
 			}
 		}
@@ -1098,6 +1125,10 @@ public final class WolfSession {
 			}
 			String role = roleOf(text);
 			boolean bossTag = "boss".equals(role);
+			String playerName = client.player.getName().getString().toLowerCase(Locale.ROOT);
+			if (text.toLowerCase(Locale.ROOT).contains(playerName + "'s slayer boss")) {
+				near.ownBossTag = true;
+			}
 			if (bossTag && near.hp < bossMinHp()) {
 				role = "";
 			}
@@ -1120,12 +1151,14 @@ public final class WolfSession {
 					c.name = label;
 				}
 			}
-			if (bossTag && near.hp >= bossMinHp() && bossWolfId == null) {
+			if (bossTag && near.ownBossTag && near.hp >= bossLockMinHp() && bossWolfId == null
+					&& bossSeenAt > 0 && near.firstSeenTick >= bossSpawnTick - 10) {
 				bossWolfId = near.id;
-				Packwatch.recorder.log("boss_id", "id", near.id, "hp", near.hp);
+				Packwatch.recorder.log("boss_id", "id", near.id, "hp", near.hp, "source", "tag",
+						"dist", dist);
 			}
 			if (bossTag && tagHp >= 0 && tagMax > 0 && bossSeenAt > 0
-					&& (near.hp >= bossMinHp() || near.id.equals(bossWolfId))) {
+					&& near.id.equals(bossWolfId)) {
 				if (Math.abs(tagHp - bossHp) > 0.5) {
 					Packwatch.recorder.log("boss_tag", "hp", tagHp, "max", tagMax, "wolf", near.id,
 							"x", e.getX(), "y", e.getY(), "z", e.getZ());
@@ -1159,7 +1192,7 @@ public final class WolfSession {
 
 	private static String roleOf(String text) {
 		String low = text.toLowerCase(Locale.ROOT);
-		if (low.contains("packmaster soul")) {
+		if (low.contains("packmaster soul") || low.contains("sven packmaster")) {
 			return "boss";
 		}
 		if (low.contains("warrior wolf") || low.contains("ranger wolf")
@@ -1190,6 +1223,11 @@ public final class WolfSession {
 
 	private double bossMinHp() {
 		return tier >= 1 && tier <= 5 ? TIER_HP[tier] * 0.15 : 10_000;
+	}
+
+	/** Full-health floor for the lock: a T4 Sven at 10M is not a T5 boss. */
+	private double bossLockMinHp() {
+		return tier >= 1 && tier <= 5 ? TIER_HP[tier] * 0.5 : 10_000;
 	}
 
 	private void boostChiefs(Entity source, double radiusSq, double amount) {
@@ -1264,21 +1302,26 @@ public final class WolfSession {
 	}
 
 	private void syncChiefs() {
+		WolfObs boss = bossWolfId == null ? null : wolves.get(bossWolfId);
 		for (WolfObs w : wolves.values()) {
 			if (chiefs.containsKey(w.id) || "boss".equals(w.role) || "follower".equals(w.role)
 					|| w.id.equals(bossWolfId) || w.hp >= bossMinHp()) {
 				continue;
 			}
 			if ("chief".equals(w.role) || w.name.toLowerCase(Locale.ROOT).contains("chief")) {
+				if (boss == null || distance(w, boss) > 32) {
+					continue;
+				}
 				addChief(w);
 			}
 		}
-		if (chiefs.size() >= 4 || bossSeenAt == 0) {
+		if (chiefs.size() >= 4 || bossSeenAt == 0 || boss == null) {
 			return;
 		}
 		List<WolfObs> near = new ArrayList<>(wolves.values());
 		near.removeIf(w -> chiefs.containsKey(w.id) || "boss".equals(w.role) || "follower".equals(w.role)
-				|| w.id.equals(bossWolfId) || w.dist > 24 || w.h < 1.0 || w.hp >= bossMinHp());
+				|| w.id.equals(bossWolfId) || w.dist > 24 || w.h < 1.0 || w.hp >= bossMinHp()
+				|| distance(w, boss) > 32);
 		near.sort((a, b) -> Double.compare(a.dist, b.dist));
 		for (WolfObs w : near) {
 			if (chiefs.size() >= 4) {
@@ -1346,6 +1389,30 @@ public final class WolfSession {
 					it.remove();
 				}
 				continue;
+			}
+			if (boss != null && ticks % 20 == 0) {
+				double dx = w.x - boss.x;
+				double dy = w.y - boss.y;
+				double dz = w.z - boss.z;
+				double bossDist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+				if (bossDist > 40) {
+					c.farTicks += 20;
+				} else {
+					c.farTicks = 0;
+				}
+				if (c.farTicks >= 100) {
+					if (c.id.equals(suspectId)) {
+						suspectId = null;
+					}
+					if (c.id.equals(glowingChief)) {
+						setGlow(glowingChief, false);
+						glowingChief = null;
+					}
+					Packwatch.recorder.log("chief_drop", "id", c.id, "name", c.name,
+							"boss_dist", bossDist, "reason", "far_from_boss");
+					it.remove();
+					continue;
+				}
 			}
 			c.lastSeen = (int) ticks;
 			c.lastDist = w.dist;
@@ -1718,6 +1785,7 @@ public final class WolfSession {
 		long skinChangedAt;
 		Entity entity;
 		String tag = "";
+		boolean ownBossTag;
 		String role = "";
 		double tagMax = -1;
 		double hp = -1;
@@ -1725,6 +1793,7 @@ public final class WolfSession {
 		boolean invisible;
 		long hiddenAt;
 		long visibleAt;
+		long firstSeenTick;
 		int seenTick = -1;
 
 		WolfObs(UUID id) {
@@ -1739,6 +1808,7 @@ public final class WolfSession {
 		int hopTick;
 		int hops;
 		int teleports;
+		int farTicks;
 		boolean bossNear;
 		double ema;
 		double score;
