@@ -2,7 +2,7 @@
 
 Client-side Fabric mod for Minecraft **26.2** (Java 25). It records Wolf Slayer fights on Hypixel SkyBlock and shows a compact tracker.
 
-The 0.28 update added T5 **Packmaster Soul** (60M HP, four Alpha Chiefs, possession phases). The boss wolf skin is the primary possession signal; position is the fallback.
+The 0.28 update added T5 **Packmaster Soul** (60M HP, four Alpha Chiefs, possession phases). The boss wolf skin is the primary possession signal; position is the fallback. Settings are saved in `config/packwatch/settings.properties` and load on start.
 
 ## Build
 
@@ -10,7 +10,7 @@ The 0.28 update added T5 **Packmaster Soul** (60M HP, four Alpha Chiefs, possess
 gradle build
 ```
 
-Needs Java 25. Output: `build/libs/packwatch-0.1.0.jar`.
+Needs Java 25. Output: `build/libs/packwatch-0.2.0.jar`.
 Install that jar and Fabric API `0.161.1+26.2` in `.minecraft/mods` with Fabric Loader 0.20.1.
 
 ## Tracker
@@ -19,13 +19,15 @@ The top-left panel appears during a fight. It shows the boss HP bar with 66% and
 
 When the boss hides inside a Chief, `/pw mark <Chief>` sets a manual target for the current hide. Without a manual mark, the mod uses a clear contact: one Chief within 0.75 blocks with a gap of at least 0.30 blocks to the next Chief. That Chief takes the target at once. Without a new clear contact, the mod holds the current host while it stays within 6 blocks, so a drifting boss or a Chief that walks closer cannot pull the marker off the host. The nearest Chief within 3.5 blocks starts the hold. If the boss is not near any Chief, the suspect clears. If no Chief is in position range, the mod matches the boss wolf skin to the Chief skins learned from the 8M name tags. If the skin has no match, a fresh hidden host tag is the sole fallback. A tag that is stale, is on a visible boss, or is farther than 2 blocks from the boss cannot set the target. The held host wins before the skin and tag tiers. When the boss jumps out, the suspect clears and the marker moves to the boss with a green `BOSS OUT` banner, because the boss is vulnerable for about 5s. During Polterage the boss is always the target. The target gets a glow outline, a banner at the top center, a dashed line from the crosshair to the target, and a column of orange and blue flame particles (all client-side). `/pw esp` toggles them. The line stays on when the tracker panel is hidden with `/pw hud`.
 
-`/pw hide` hides the other Chiefs on your client, so only the suspect is visible. It never hides a wolf at boss HP. If the suspect disappears while the boss is still alive, the mod shows all Chiefs again and stops hiding for that fight (`hide_fail` in the log).
+The banner shows the time in the current state: `hidden 1.2s` on the suspect banner, and `3.0s` or `hide soon` on the `BOSS OUT` banner. Recorded hides last 0.5-4.5s, median 2.1s, and the boss is out for about 4-6s. A phase alert (`PHASE 2 · 66%` or `PHASE 3 · 33%`) shows for 4s under the banner. The panel also shows session kills and the best fight time after the Chief rows.
+
+`/pw hide` hides the other Chiefs on your client, so only the suspect is visible. When the boss is out, or during Polterage, it hides every Chief so the boss is the only wolf to hit. It never hides a wolf at boss HP. If the suspect disappears while the boss is still alive, the mod shows all Chiefs again and stops hiding for that fight (`hide_fail` in the log).
 
 ## Menu and Chief box
 
-`/pw` opens a small settings screen. `/pw menu` does the same. It has buttons for HUD, ESP, hiding other Chiefs and auto record.
+`/pw` opens a small settings screen. `/pw menu` does the same. It has buttons for HUD, ESP, hiding other Chiefs and auto record. Every change is saved at once and restored on the next start.
 
-The ESP shows a red box around the suspect Chief, the one that hides the boss. The box has corner marks and a `Warrior 3m` label. It follows the held host from the contact-hold rule and works when the tracker panel is hidden. `/pw esp` toggles the box with the glow, particles and tracer. It is on by default.
+The ESP shows a red box around the suspect Chief, the one that hides the boss. The box has corner marks and a `Warrior 3m` label. It follows the held host from the contact-hold rule and works when the tracker panel is hidden. While the boss is out, the boss gets the same box in green with its name. `/pw esp` toggles the boxes with the glow, particles and tracer. It is on by default.
 
 ## Commands
 
@@ -38,7 +40,8 @@ Type these in chat. The mod cancels them before they reach the server.
 | `/pw stop` | Stop and close the file |
 | `/pw hud` | Toggle the HUD |
 | `/pw esp` | Toggle the box, glow, particles and tracer (default on) |
-| `/pw hide` | Hide the Chiefs that are not the suspect (default off) |
+| `/pw hide` | Hide the other Chiefs; hide all Chiefs while the boss is out (default on) |
+| `/pw reset` | Clear the current fight but keep the session kills |
 | `/pw auto` | Auto record on slayer quest start / Restless Cave line (default on) |
 | `/pw mark <label>` | Write a marker with boss, tier, HP, distance, solver target and skin |
 | `/pw note <text>` | Free text note |
@@ -56,6 +59,7 @@ Files go to `config/packwatch/sessions/wolf-YYYYMMDD-HHmmss.jsonl`, one JSON obj
 - `damage`, `frenzy_add`, `frenzy_decay`, `player` – damage timing and player state
 - `boss_chat` – parsed `SLAYER BOSS! ... spawned!` line, which is the only reliable boss name source
 - `boss_end`, `boss_reset`, `phase_change`, `phase_state`, `esp_target`, `hide_fail`, `mark`, `note`, `auto_stop`
+- `fight_summary` – fight length in ms, session kill count and best time
 - `chief_hit` – a Chief lost HP, with the loss amount
 - `chief_behavior` – 4 Hz snapshot per Chief: speed, rise, direction to you, distance to boss, score, leaps and teleports
 - `entity_near` – 2 Hz list of non-wolf entities near a wolf, with type, velocity and distance (finds the attack entities)

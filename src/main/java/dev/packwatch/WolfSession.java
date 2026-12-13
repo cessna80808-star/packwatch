@@ -95,6 +95,11 @@ public final class WolfSession {
 	private double prevY;
 	private double prevZ;
 	private long lastPlayerSample;
+	private String phaseAlertText = "";
+	private long phaseAlertAt;
+	private int kills;
+	private long bestFightMs;
+	private long lastFightMs;
 
 	public boolean hasContent() {
 		return questActive || Packwatch.recorder.active() || bossSeenAt > 0;
@@ -206,7 +211,7 @@ public final class WolfSession {
 	}
 
 	/** The one visible target: suspect Chief first, then the boss when it is out. */
-	private UUID visualTargetId() {
+	public UUID visualTargetId() {
 		return suspectId != null ? suspectId : bossTargetId;
 	}
 
@@ -291,6 +296,7 @@ public final class WolfSession {
 			onBossSpawnChat(clean);
 		} else if (low.contains("slayer quest complete")) {
 			Packwatch.recorder.log("quest_end", "result", "complete", "tier", tier);
+			recordFightResult();
 			logBossEnd("complete");
 			questActive = false;
 			scheduleStop("quest_complete", 10_000);
@@ -931,28 +937,24 @@ public final class WolfSession {
 	}
 
 	private void applyHider() {
-		if (!Packwatch.hideEnabled || hideFailed || bossSeenAt == 0 || suspectId == null) {
-			restoreHidden();
-			return;
-		}
-		WolfObs suspect = wolves.get(suspectId);
-		if (suspect == null || suspect.hp >= bossMinHp()) {
-			restoreHidden();
-			return;
-		}
-		hideTarget = suspectId;
-		Set<UUID> want = new HashSet<>();
+		List<UUID> low = new ArrayList<>();
 		for (Chief c : chiefs.values()) {
-			if (c.id.equals(suspectId)) {
-				continue;
-			}
 			WolfObs w = wolves.get(c.id);
 			if (w != null && w.entity != null && w.hp < bossMinHp()) {
-				want.add(c.id);
+				low.add(c.id);
 			}
 		}
+		UUID host = suspectId;
+		WolfObs hostWolf = host == null ? null : wolves.get(host);
+		if (hostWolf == null || hostWolf.hp >= bossMinHp()) {
+			host = null;
+		}
+		List<UUID> want = HidePlan.choose(Packwatch.hideEnabled, hideFailed, bossSeenAt > 0,
+				bossOut, phase == PHASE_POLTERAGE, host, low);
+		hideTarget = host;
+		Set<UUID> wantSet = new HashSet<>(want);
 		for (UUID id : new ArrayList<>(hiddenChiefs)) {
-			if (!want.contains(id)) {
+			if (!wantSet.contains(id)) {
 				unhide(id);
 				hiddenChiefs.remove(id);
 			}
@@ -1429,10 +1431,71 @@ public final class WolfSession {
 		}
 		int next = frac > 0.66 ? PHASE_NORMAL : frac > 0.33 ? PHASE_DEMATERIALIZATION : PHASE_POLTERAGE;
 		if (next != phase) {
+			int previous = phase;
 			phase = next;
 			Packwatch.recorder.log("phase_change", "phase", phase, "hp", bossHp, "max", bossMaxHp,
 					"timer", timerText());
+			if (previous >= 0 && next > previous) {
+				phaseAlertText = next == PHASE_POLTERAGE ? "PHASE 3 · 33% · POLTERAGE" : "PHASE 2 · 66% · DEMAT";
+				phaseAlertAt = System.currentTimeMillis();
+			}
 		}
+	}
+
+	/** Kill count and fight time for the HUD. Kept across fights in this session. */
+	private void recordFightResult() {
+		if (bossSeenAt <= 0) {
+			return;
+		}
+		long fought = Math.max(0, System.currentTimeMillis() - bossSeenAt);
+		kills++;
+		lastFightMs = fought;
+		if (bestFightMs == 0 || fought < bestFightMs) {
+			bestFightMs = fought;
+		}
+		Packwatch.recorder.log("fight_summary", "ms", fought, "kills", kills, "best_ms", bestFightMs);
+	}
+
+	public int kills() {
+		return kills;
+	}
+
+	public long lastFightMs() {
+		return lastFightMs;
+	}
+
+	public String fightStats() {
+		if (kills == 0) {
+			return "";
+		}
+		return String.format(Locale.ROOT, "%d kill%s · best %s", kills, kills == 1 ? "" : "s", clock(bestFightMs));
+	}
+
+	/** Short phase alert text, empty after 4s. */
+	public String phaseAlert() {
+		if (phaseAlertText.isEmpty() || System.currentTimeMillis() - phaseAlertAt > 4000) {
+			return "";
+		}
+		return phaseAlertText;
+	}
+
+	/** Seconds in the current boss state: hidden time, or time the boss has been out. */
+	public double stateSeconds() {
+		WolfObs boss = bossWolfId == null ? null : wolves.get(bossWolfId);
+		if (!inFight() || boss == null || bossStateSince <= 0) {
+			return -1;
+		}
+		return Math.max(0.0, (ticks - bossStateSince) / 20.0);
+	}
+
+	/** Clears the current fight but keeps the session kill count. */
+	public void resetFight() {
+		resetBoss("manual");
+	}
+
+	private static String clock(long ms) {
+		long total = Math.max(0, ms) / 1000;
+		return String.format(Locale.ROOT, "%d:%02d", total / 60, total % 60);
 	}
 
 	private void onPlayerDamage(Minecraft client, double amount) {
@@ -1517,6 +1580,8 @@ public final class WolfSession {
 		skinBossCollar = "";
 		hideFailed = false;
 		suspectId = null;
+		phaseAlertText = "";
+		phaseAlertAt = 0;
 		restoreHidden();
 		clearGlow();
 		chiefs.clear();
@@ -1543,6 +1608,8 @@ public final class WolfSession {
 		skinBossCollar = "";
 		hideFailed = false;
 		suspectId = null;
+		phaseAlertText = "";
+		phaseAlertAt = 0;
 		restoreHidden();
 		clearGlow();
 		wolves.clear();
@@ -1583,6 +1650,13 @@ public final class WolfSession {
 		b.append("\nsuspect: ").append(solverGuess());
 		if (lastPossessedChief != null) {
 			b.append("\nlast host: ").append(chiefLabel(chiefs.get(lastPossessedChief)));
+		}
+		b.append("\nkills: ").append(kills);
+		if (lastFightMs > 0) {
+			b.append(" · last ").append(clock(lastFightMs));
+		}
+		if (bestFightMs > 0) {
+			b.append(" · best ").append(clock(bestFightMs));
 		}
 		if (skinResult == null) {
 			b.append("\nskin: no hide observed yet");

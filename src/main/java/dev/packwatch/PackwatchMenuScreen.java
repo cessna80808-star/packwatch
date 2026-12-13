@@ -19,10 +19,10 @@ public final class PackwatchMenuScreen extends Screen {
 		int x = this.width / 2 - 100;
 		int y = 54;
 		int gap = 25;
-		addToggle(x, y, "HUD", Packwatch.hudEnabled, value -> Packwatch.hudEnabled = value);
-		addToggle(x, y + gap, "ESP", Packwatch.espEnabled, value -> Packwatch.espEnabled = value);
-		addToggle(x, y + gap * 2, "Hide other Chiefs", Packwatch.hideEnabled, value -> Packwatch.hideEnabled = value);
-		addToggle(x, y + gap * 3, "Auto record", Packwatch.autoRecord, value -> Packwatch.autoRecord = value);
+		addToggle(x, y, "HUD", Packwatch.hudEnabled, Packwatch::setHud);
+		addToggle(x, y + gap, "ESP", Packwatch.espEnabled, Packwatch::setEsp);
+		addToggle(x, y + gap * 2, "Hide other Chiefs", Packwatch.hideEnabled, Packwatch::setHide);
+		addToggle(x, y + gap * 3, "Auto record", Packwatch.autoRecord, Packwatch::setAutoRecord);
 		addRenderableWidget(Button.builder(Component.literal("Close"), button -> onClose())
 				.bounds(x, y + gap * 4 + 8, 200, 20).build());
 	}

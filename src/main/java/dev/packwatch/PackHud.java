@@ -41,7 +41,8 @@ public final class PackHud implements HudElement {
 		int y = 4;
 		int w = 228;
 		List<WolfSession.ChiefView> chiefs = s.chiefViews();
-		int height = s.inFight() ? 72 + chiefs.size() * 10 : 28;
+		boolean stats = s.kills() > 0;
+		int height = s.inFight() ? 72 + chiefs.size() * 10 + (stats ? 10 : 0) : 28;
 		graphics.fill(x, y, x + w, y + height, BG);
 
 		int tx = x + 7;
@@ -53,7 +54,8 @@ public final class PackHud implements HudElement {
 		ty += 11;
 
 		if (!s.inFight()) {
-			graphics.text(client.font, "tracker idle", tx, ty, DIM);
+			String idle = s.fightStats();
+			graphics.text(client.font, idle.isEmpty() ? "tracker idle" : idle, tx, ty, DIM);
 			drawEsp(graphics, client, s, partial);
 			return;
 		}
@@ -114,6 +116,10 @@ public final class PackHud implements HudElement {
 			ty += 10;
 		}
 
+		if (stats) {
+			graphics.text(client.font, s.fightStats(), tx, ty, DIM);
+		}
+
 		if (Packwatch.recorder.active()) {
 			graphics.fill(x + w - 10, y + height - 7, x + w - 6, y + height - 3, GOOD);
 		}
@@ -125,31 +131,35 @@ public final class PackHud implements HudElement {
 				break;
 			}
 		}
+		double state = s.stateSeconds();
 		if (s.bossOut()) {
 			String info = "BOSS OUT  ·  hit the boss";
-			int sw = client.getWindow().getGuiScaledWidth();
-			int tw = client.font.width(info);
-			int bx = sw / 2 - tw / 2 - 8;
-			graphics.fill(bx, 6, bx + tw + 16, 24, 0xD0000000);
-			graphics.fill(bx, 6, bx + 4, 24, GOOD);
-			graphics.text(client.font, info, bx + 10, 11, GOOD);
+			if (state >= 5.0) {
+				info = String.format(Locale.ROOT, "BOSS OUT  ·  hide soon  ·  %.1fs", state);
+			} else if (state >= 0) {
+				info = String.format(Locale.ROOT, "BOSS OUT  ·  hit the boss  ·  %.1fs", state);
+			}
+			banner(graphics, client, info, GOOD, 6);
 		} else if (suspect != null) {
 			String name = suspect.name().isBlank() ? "Chief #" + shortId(suspect.id()) : suspect.name();
 			String info = suspect.distance() >= 0
 					? String.format(Locale.ROOT, "SUSPECT  %s  ·  %.0fm", name, suspect.distance())
 					: "SUSPECT  " + name;
-			int sw = client.getWindow().getGuiScaledWidth();
-			int tw = client.font.width(info);
-			int bx = sw / 2 - tw / 2 - 8;
-			graphics.fill(bx, 6, bx + tw + 16, 24, 0xD0000000);
-			graphics.fill(bx, 6, bx + 4, 24, WARN);
-			graphics.text(client.font, info, bx + 10, 11, WARN);
+			if (state >= 0) {
+				info += String.format(Locale.ROOT, "  ·  hidden %.1fs", state);
+			}
+			banner(graphics, client, info, WARN, 6);
+		}
+		String alert = s.phaseAlert();
+		if (!alert.isEmpty()) {
+			banner(graphics, client, alert, PHASE_COLOR, 30);
 		}
 		drawEsp(graphics, client, s, partial);
 	}
 
-	/** The ESP overlay: the suspect box first, then the tracer. */
+	/** The ESP overlay: the boss box, the suspect box, then the tracer. */
 	private static void drawEsp(GuiGraphicsExtractor graphics, Minecraft client, WolfSession s, float partial) {
+		drawBossBox(graphics, client, s);
 		drawChiefBox(graphics, client, s);
 		drawTracer(graphics, client, s, partial);
 	}
@@ -166,20 +176,48 @@ public final class PackHud implements HudElement {
 		if (!Packwatch.espEnabled || target == null) {
 			return;
 		}
-		Entity chief = null;
-		for (Entity entity : client.level.entitiesForRendering()) {
-			if (entity.isAlive() && entity.getUUID().toString().equals(target.id())) {
-				chief = entity;
-				break;
-			}
-		}
+		Entity chief = entityById(client, target.id());
 		if (chief == null) {
 			return;
 		}
+		String label = target.name().isBlank() ? "Chief" : target.name();
+		if (target.distance() >= 0) {
+			label += String.format(Locale.ROOT, " %.0fm", target.distance());
+		}
+		drawEntityBox(graphics, client, chief, label, 0xFFFF4A4A);
+	}
+
+	/** A green screen box around the boss while it is out. */
+	private static void drawBossBox(GuiGraphicsExtractor graphics, Minecraft client, WolfSession s) {
+		if (!Packwatch.espEnabled || !s.bossOut()) {
+			return;
+		}
+		var id = s.visualTargetId();
+		Entity boss = id == null ? null : entityById(client, id.toString());
+		if (boss == null) {
+			return;
+		}
+		drawEntityBox(graphics, client, boss, s.bossName(), 0xFF55FF55);
+	}
+
+	private static Entity entityById(Minecraft client, String id) {
+		if (client.level == null) {
+			return null;
+		}
+		for (Entity entity : client.level.entitiesForRendering()) {
+			if (entity.isAlive() && entity.getUUID().toString().equals(id)) {
+				return entity;
+			}
+		}
+		return null;
+	}
+
+	private static void drawEntityBox(GuiGraphicsExtractor graphics, Minecraft client, Entity entity,
+			String label, int color) {
 		var camera = client.gameRenderer.mainCamera();
 		Vec3 cam = camera.position();
 		var forward = camera.forwardVector();
-		var box = chief.getBoundingBox();
+		var box = entity.getBoundingBox();
 		int sw = client.getWindow().getGuiScaledWidth();
 		int sh = client.getWindow().getGuiScaledHeight();
 		double minX = Double.MAX_VALUE;
@@ -221,7 +259,7 @@ public final class PackHud implements HudElement {
 			if (!Double.isFinite(ndc.x) || !Double.isFinite(ndc.y)) {
 				return;
 			}
-			double dist = Math.max(1.0, Math.sqrt(chief.distanceToSqr(client.player)));
+			double dist = Math.max(1.0, Math.sqrt(entity.distanceToSqr(client.player)));
 			double px = (ndc.x * 0.5 + 0.5) * sw;
 			double py = (0.5 - ndc.y * 0.5) * sh;
 			double halfW = Math.max(16.0, 200.0 / dist);
@@ -238,7 +276,6 @@ public final class PackHud implements HudElement {
 		if (right - left < 8 || bottom - top < 8) {
 			return;
 		}
-		int color = 0xFFFF4A4A;
 		frame(graphics, left - 1, top - 1, right + 1, bottom + 1, 4, 0xB0000000);
 		frame(graphics, left, top, right, bottom, 2, color);
 		int tick = 8;
@@ -246,10 +283,6 @@ public final class PackHud implements HudElement {
 		graphics.fill(right - tick, top, right, top + 4, color);
 		graphics.fill(left, bottom - 4, left + tick, bottom, color);
 		graphics.fill(right - tick, bottom - 4, right, bottom, color);
-		String label = target.name().isBlank() ? "Chief" : target.name();
-		if (target.distance() >= 0) {
-			label += String.format(Locale.ROOT, " %.0fm", target.distance());
-		}
 		int tw = client.font.width(label);
 		int lx = Math.max(2, Math.min(sw - tw - 8, (left + right) / 2 - tw / 2));
 		int ly = top - 14;
@@ -258,6 +291,17 @@ public final class PackHud implements HudElement {
 		}
 		graphics.fill(lx - 3, ly - 2, lx + tw + 3, ly + 11, 0xE0000000);
 		graphics.text(client.font, label, lx, ly, color);
+	}
+
+	/** Centered one-line banner with a dark plate and a color bar on the left. */
+	private static void banner(GuiGraphicsExtractor graphics, Minecraft client, String text,
+			int color, int y) {
+		int sw = client.getWindow().getGuiScaledWidth();
+		int tw = client.font.width(text);
+		int bx = Math.max(2, sw / 2 - tw / 2 - 8);
+		graphics.fill(bx, y, bx + tw + 16, y + 18, 0xD0000000);
+		graphics.fill(bx, y, bx + 4, y + 18, color);
+		graphics.text(client.font, text, bx + 10, y + 5, color);
 	}
 
 	private static void frame(GuiGraphicsExtractor graphics, int left, int top, int right, int bottom,
