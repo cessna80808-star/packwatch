@@ -13,6 +13,27 @@ gradle build
 Needs Java 25. Output: `build/libs/packwatch-0.2.2.jar`.
 Install that jar and Fabric API `0.161.1+26.2` in `.minecraft/mods` with Fabric Loader 0.20.1.
 
+## Verification
+
+Run these from the project root after `gradle build`. The replay and measure checks need the private snapshot in `sessions/snapshot-20261211`.
+
+| Command | What it proves |
+|---|---|
+| `gradle build` | The source compiles and makes the jar. |
+| `java -cp build/classes/java/main dev.packwatch.PackOwn` | The own-pack rule: tagged and spawn-fresh Chiefs are yours; a follower or a normal wolf is not, even when it spawned with the boss. |
+| `java -cp build/classes/java/main dev.packwatch.HidePlan` | While your boss is out, your four stay visible and foreign Chiefs and followers hide; while it is hidden, only the host stays visible. |
+| `java -cp build/classes/java/main dev.packwatch.PackPick` | The four HUD rows take tagged or spawn-fresh Chiefs only, prefer the tag, keep the spawn order, and never fill with an older foreign Chief. |
+| `java -cp build/classes/java/main dev.packwatch.BossPick` | The boss lock takes your tagged or fresh boss, not an older foreign boss. |
+| `java -cp build/classes/java/main dev.packwatch.HiddenTarget` | The contact-hold target rule keeps the current host and switches only on a clear contact. |
+| `java -cp build/classes/java/main dev.packwatch.SkinMatch` | The skin fallback matches a hidden boss to a Chief skin. |
+| `java -cp build/classes/java/main dev.packwatch.TracerGeometry` | The tracer line stays inside the screen. |
+| `java -cp build/classes/java/main dev.packwatch.TargetEvidence` | The target priority: manual mark, held host, skin, then tag. |
+| `python3 tools/replay.py --selfcheck` | The deterministic skin cases: texture match, collar collision, collar-only change, unlearned skin, unknown skin and stale skin. |
+| `python3 tools/measure_targets.py --dir sessions/snapshot-20261211` | Target identification over the recorded hides: 136 decided, 0 wrong, and 97.40% of hidden ticks correct. |
+| `python3 tools/hide_replay.py` | The hide and row proof over the recorded fights: per-fight foreign hidden/leaked, follower hidden/leaked, own kept/wrongly hidden, foreign rows and own-row gaps. |
+
+The hide replay prints `HIDE CHECK PASS` only when foreign leaks, own Chiefs wrongly hidden, foreign rows and own-row gaps are all zero. The current result is 65 fights and 7019 ticks: 520 foreign Chief ticks hidden with 0 leaked, 227 follower ticks hidden with 0 leaked, 13729 own Chief ticks kept with 0 wrongly hidden, 0 foreign rows and 0 row gaps.
+
 ## Tracker
 
 The top-left panel appears during a fight. It shows the boss HP bar with 66% and 33% marks, HP numbers, phase, frenzy estimate, and one row per Alpha Chief with HP and a red arrow on the suspect. It hides when idle. `/pw hud` toggles it.
